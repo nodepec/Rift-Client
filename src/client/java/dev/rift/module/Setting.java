@@ -155,43 +155,64 @@ public abstract class Setting {
 		@Override public void reset() { world = ""; changed(); }
 	}
 
-	/** Names of blocks or creatures, typed with commas between them. */
-	public static final class Names extends Setting {
+	/** Something you type. */
+	public static class Text extends Setting {
 		private static final int MAX = 300;
+		private final String initial;
+		private volatile String text;
+
+		Text(String name, String description, String initial) {
+			super(name, description);
+			this.initial = text = initial;
+		}
+
+		public final String text() { return text; }
+		/** The parts between commas, without blanks. */
+		public final List<String> parts() { return java.util.Arrays.stream(text.split(",")).map(String::trim).filter(p -> !p.isEmpty()).toList(); }
+		public final void set(String typed) {
+			String next = typed.length() > MAX ? typed.substring(0, MAX) : typed;
+			if (next.equals(text)) return;
+			text = next;
+			read();
+			changed();
+		}
+		/** After the text changes, before anyone is told. */
+		void read() {}
+		/** Whether this can be typed here. */
+		public boolean accepts(int character) { return character >= ' ' && character != 127 && character != 167; }
+		@Override public JsonElement toJson() { return new JsonPrimitive(text); }
+		@Override public void fromJson(JsonElement e) { if (e instanceof JsonPrimitive p && p.isString()) set(p.getAsString()); }
+		@Override public void reset() { set(initial); }
+	}
+
+	/** Names of things in the game, typed with commas between them. */
+	public static final class Names extends Text {
 		private final Registry<?> known;
-		private volatile String text = "";
 		private volatile Set<Identifier> ids = Set.of();
 		private volatile List<String> unknown = List.of();
 
-		Names(String name, String description, Registry<?> known) {
-			super(name, description);
+		Names(String name, String description, Registry<?> known, String initial) {
+			super(name, description, initial);
 			this.known = known;
+			read();
 		}
 
-		public String text() { return text; }
 		public Set<Identifier> ids() { return ids; }
 		public boolean has(Identifier id) { return ids.contains(id); }
 		/** Parts that name nothing in the game. */
 		public List<String> unknown() { return unknown; }
-		public void set(String typed) {
-			String next = typed.length() > MAX ? typed.substring(0, MAX) : typed;
-			if (next.equals(text)) return;
+		@Override void read() {
 			Set<Identifier> good = new HashSet<>();
 			List<String> bad = new ArrayList<>();
-			for (String part : next.split(",")) {
-				if (part.isBlank()) continue;
-				Identifier id = Identifier.tryParse(part.trim().toLowerCase(Locale.ROOT).replace(' ', '_'));
+			for (String part : parts()) {
+				Identifier id = Identifier.tryParse(part.toLowerCase(Locale.ROOT).replace(' ', '_'));
 				if (id != null && known.containsKey(id)) good.add(id);
-				else bad.add(part.trim());
+				else bad.add(part);
 			}
-			text = next;
 			ids = Set.copyOf(good);
 			unknown = List.copyOf(bad);
-			changed();
 		}
-		@Override public JsonElement toJson() { return new JsonPrimitive(text); }
-		@Override public void fromJson(JsonElement e) { if (e instanceof JsonPrimitive p && p.isString()) set(p.getAsString()); }
-		@Override public void reset() { set(""); }
+		@Override public boolean accepts(int character) { return Character.isLetterOrDigit(character) || " ,_:-/.".indexOf(character) >= 0; }
 	}
 
 	/** A heading the menu can fold. The settings after it, up to the next heading, belong to it. */

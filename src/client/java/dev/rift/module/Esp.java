@@ -103,6 +103,7 @@ public final class Esp extends Module {
 	public boolean outlines(Entity e) { return isActive() && !MC.options.hideGui && outlined.containsKey(e.getId()); }
 	public int color(Entity e) { return outlined.get(e.getId()); }
 
+	@Override public String info() { return "" + targets.size(); }
 	/** What is marked now, by name. */
 	public List<String> marked() { return targets.stream().map(Target::name).toList(); }
 

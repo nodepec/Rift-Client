@@ -8,9 +8,14 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.ARGB;
+import net.minecraft.util.Mth;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffectUtil;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.level.Level;
@@ -43,10 +48,10 @@ public final class HudModules {
 		@Override protected void onStop() { lines.clear(); width = 0; }
 		@Override public int width() { return width; }
 		@Override public int height() { return lines.size() * 10; }
-		protected int color() { return Theme.get().text(); }
+		protected int color(int line) { return Theme.get().text(); }
 		@Override public void draw(GuiGraphics g, int x, int y, boolean alignRight) {
 			for (int i = 0; i < lines.size(); i++)
-				g.drawString(MC.font, lines.get(i), alignRight ? x + width - MC.font.width(lines.get(i)) : x, y + i * 10, color());
+				g.drawString(MC.font, lines.get(i), alignRight ? x + width - MC.font.width(lines.get(i)) : x, y + i * 10, color(i));
 		}
 	}
 
@@ -95,8 +100,34 @@ public final class HudModules {
 		out.add("Facing " + Character.toUpperCase(d.charAt(0)) + d.substring(1) + " (" + axis + ")");
 	}
 
-	static void effects(LocalPlayer p, List<String> out) {
-		for (var e : p.getActiveEffects()) out.add(Component.translatable(e.getDescriptionId()).getString() + " " + (e.getAmplifier() + 1) + "  "
+	public static final class Effects extends Text {
+		private static final int ICON = 11;
+		private final Setting.Toggle icons = toggle("Icons", "Shows the picture of each effect", true), colors = toggle("Colours", "Writes each effect in its own colour", false),
+			warn = toggle("Warn at the end", "Marks effects with less than 10 seconds left", true);
+		private final List<MobEffectInstance> effects = new ArrayList<>();
+		Effects() { super("Effects", "Lists potion effects with time left"); }
+		@Override protected void build(LocalPlayer p, List<String> out) {
+			effects.clear();
+			effects.addAll(p.getActiveEffects());
+			effects.sort(Comparator.naturalOrder());
+			for (var e : effects) line(e, p, out);
+		}
+		@Override protected int color(int line) {
+			var e = effects.get(line);
+			if (warn.on() && e.endsWithin(200)) return Theme.get().hud();
+			// Some effects are nearly black, so lift them.
+			return colors.on() ? 0xFF000000 | ARGB.srgbLerp(0.35f, 0xFF000000 | e.getEffect().value().getColor(), 0xFFFFFFFF) : super.color(line);
+		}
+		@Override public int width() { return super.width() == 0 ? 0 : super.width() + (icons.on() ? ICON : 0); }
+		@Override public void draw(GuiGraphics g, int x, int y, boolean alignRight) {
+			super.draw(g, icons.on() && !alignRight ? x + ICON : x, y, alignRight);
+			if (icons.on()) for (int i = 0; i < effects.size(); i++)
+				g.blitSprite(RenderPipelines.GUI_TEXTURED, Gui.getMobEffectSprite(effects.get(i).getEffect()), alignRight ? x + super.width() + 2 : x, y + i * 10 - 1, 9, 9);
+		}
+	}
+
+	private static void line(MobEffectInstance e, LocalPlayer p, List<String> out) {
+		out.add(Component.translatable(e.getDescriptionId()).getString() + " " + (e.getAmplifier() + 1) + "  "
 			+ MobEffectUtil.formatDuration(e, 1, p.level().tickRateManager().tickrate()).getString());
 	}
 
@@ -164,6 +195,13 @@ public final class HudModules {
 		private void clear() { count = 0; lastNanos = 0; }
 		@Override protected void onStart() { clear(); }
 		@Override protected void onWorldChange() { clear(); }
+		/** Empty until there is enough to go by. */
+		public String rate() {
+			int n = Math.min(count, samples.length);
+			double sum = 0;
+			for (int i = 0; i < n; i++) sum += samples[i];
+			return n == 0 ? "..." : String.format(Locale.ROOT, "%.1f", sum / n);
+		}
 		public void onTime(long gameTime) {
 			long now = System.nanoTime(), ticks = gameTime - lastTime;
 			double seconds = (now - lastNanos) / 1e9;
@@ -173,10 +211,7 @@ public final class HudModules {
 			lastTime = gameTime;
 		}
 		@Override protected void build(LocalPlayer p, List<String> out) {
-			int n = Math.min(count, samples.length);
-			double sum = 0;
-			for (int i = 0; i < n; i++) sum += samples[i];
-			out.add(n == 0 ? "TPS ..." : String.format(Locale.ROOT, "TPS %.1f", sum / n));
+			out.add("TPS " + rate());
 			double quiet = lastNanos == 0 || MC.isPaused() ? 0 : (System.nanoTime() - lastNanos) / 1e9;
 			if (quiet > 3) out.add(String.format(Locale.ROOT, "Server quiet for %.0f s", quiet));
 		}
@@ -184,7 +219,8 @@ public final class HudModules {
 
 	public static final class Armor extends HudModule {
 		private static final EquipmentSlot[] SLOTS = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET, EquipmentSlot.MAINHAND, EquipmentSlot.OFFHAND};
-		private final Setting.Choice show = choice("Show", "Durability as a percentage or as uses left", "Percent", "Uses left");
+		private final Setting.Choice show = choice("Show", "Durability as a percentage or as uses left", "Percent", "Uses left"),
+			layout = choice("Layout", "How the pieces are laid out", "Down", "Across");
 		private int rows;
 		Armor() { super("Armor", Category.HUD, "Shows armour and held items with durability left"); }
 		@Override protected void tick() {
@@ -192,28 +228,46 @@ public final class HudModules {
 			for (EquipmentSlot s : SLOTS) if (!MC.player.getItemBySlot(s).isEmpty()) rows++;
 		}
 		@Override protected void onStop() { rows = 0; }
-		@Override public int width() { return rows == 0 ? 0 : 46; }
-		@Override public int height() { return rows * 17; }
+		private boolean down() { return layout.is("Down"); }
+		@Override public int width() { return rows == 0 ? 0 : down() ? 46 : rows * 46; }
+		@Override public int height() { return down() ? rows * 17 : 17; }
 		@Override public void draw(GuiGraphics g, int x, int y, boolean alignRight) {
 			for (EquipmentSlot slot : SLOTS) {
 				var item = MC.player.getItemBySlot(slot);
 				if (item.isEmpty()) continue;
-				g.renderItem(item, alignRight ? x + 30 : x, y);
+				boolean mirrored = alignRight && down();
+				g.renderItem(item, mirrored ? x + 30 : x, y);
 				if (item.isDamageableItem()) {
 					int uses = item.getMaxDamage() - item.getDamageValue(), percent = uses * 100 / item.getMaxDamage();
 					String s = show.is("Percent") ? percent + "%" : "" + uses;
-					g.drawString(MC.font, s, alignRight ? x + 27 - MC.font.width(s) : x + 19, y + 4, percent <= 10 ? Theme.get().hud() : Theme.get().text());
+					g.drawString(MC.font, s, mirrored ? x + 27 - MC.font.width(s) : x + 19, y + 4, percent <= 10 ? Theme.get().hud() : Theme.get().text());
 				}
-				y += 17;
+				if (down()) y += 17;
+				else x += 46;
 			}
 		}
 	}
 
 	public static final class ModuleList extends Text {
 		ModuleList() { super("ModuleList", "Lists running modules"); enabled = right = true; }
-		@Override protected int color() { return Theme.get().hud(); }
+		private final Setting.Choice paint = choice("Colour", "How the names are coloured", "Theme", "Fade", "Rainbow", "White");
+		private final Setting.Toggle details = toggle("Details", "Adds how a module is set, such as Zoom 4.0x", true), bar = toggle("Side bar", "Draws a line beside the names", false);
+		@Override protected int color(int line) {
+			int hud = Theme.get().hud();
+			return switch (paint.get()) {
+				case "Fade" -> ARGB.srgbLerp((float) (Math.sin(System.currentTimeMillis() / 600.0 - line * 0.5) + 1) * 0.35f, hud, 0xFFFFFFFF);
+				case "Rainbow" -> 0xFF000000 | Mth.hsvToRgb((System.currentTimeMillis() % 6000 / 6000f + line * 0.045f) % 1, 0.55f, 1);
+				case "White" -> Theme.get().text();
+				default -> hud;
+			};
+		}
+		@Override public int width() { return super.width() == 0 ? 0 : super.width() + (bar.on() ? 4 : 0); }
+		@Override public void draw(GuiGraphics g, int x, int y, boolean alignRight) {
+			super.draw(g, bar.on() && !alignRight ? x + 4 : x, y, alignRight);
+			if (bar.on()) for (int i = 0; i < lines().size(); i++) g.fill(alignRight ? x + width() - 2 : x, y + i * 10 - 1, alignRight ? x + width() : x + 2, y + i * 10 + 9, color(i));
+		}
 		@Override protected void build(LocalPlayer p, List<String> out) {
-			for (Module m : Modules.ALL) if (m.isActive() && m.category != Category.HUD && m.category != Category.CLIENT) out.add(m.name);
+			for (Module m : Modules.ALL) if (m.isActive() && m.category != Category.HUD && m.category != Category.CLIENT) out.add(details.on() && !m.info().isEmpty() ? m.name + " " + m.info() : m.name);
 			out.sort(Comparator.comparingInt(s -> -MC.font.width(s)));
 		}
 	}

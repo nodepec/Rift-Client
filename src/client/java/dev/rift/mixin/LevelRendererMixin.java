@@ -1,5 +1,6 @@
 package dev.rift.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.sugar.Local;
 import dev.rift.module.Modules;
 import net.minecraft.client.Camera;
@@ -25,6 +26,10 @@ abstract class LevelRendererMixin {
 	private float rift$outlineWidth(float width) {
 		return Modules.BLOCK_OUTLINE.width(width);
 	}
+
+	/** NoRender: without this the sky stays black while blind. */
+	@ModifyReturnValue(method = "doesMobEffectBlockSky", at = @At("RETURN"))
+	private boolean rift$sky(boolean blocked) { return blocked && !Modules.NO_RENDER.hides(Modules.NO_RENDER.blindness); }
 
 	/** Just before the game adds its own shapes for the frame. Not inside that call, as some mods skip it when the game has none. */
 	@Inject(method = "renderLevel", at = @At(value = "INVOKE",

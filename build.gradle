@@ -24,13 +24,15 @@ fabricApi {
 
 // -PwithMods=<folder> adds runModsGameTest: the same in-game test with the mods in that folder, in a run folder of its own.
 // With several folders, separated by commas, it also adds runModsGameTest2 and so on, which can run side by side.
+// The word plain stands for no extra mods, and #1 or #2 after a folder runs only that half of the test.
 if (project.hasProperty("withMods")) {
-	project.property("withMods").toString().split(",").eachWithIndex { folder, i ->
-		def run = "modsGameTest" + (i == 0 ? "" : i + 1)
+	project.property("withMods").toString().split(",").eachWithIndex { entry, i ->
+		def run = "modsGameTest" + (i == 0 ? "" : i + 1), parts = entry.split("#")
 		loom.runs.create(run) {
 			inherit loom.runs.clientGameTest
 			runDir "build/run/" + run
-			vmArg "-Dfabric.addMods=" + folder
+			if (parts[0] != "plain") vmArg "-Dfabric.addMods=" + parts[0]
+			if (parts.length > 1) vmArg "-Drift.test.part=" + parts[1]
 		}
 	}
 }

@@ -7,6 +7,7 @@ import dev.rift.Config.Waypoint;
 import dev.rift.Profiles;
 import dev.rift.RiftClient;
 import dev.rift.gui.ContainerPreview;
+import dev.rift.gui.MapPreview;
 import dev.rift.gui.Theme;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
@@ -15,6 +16,7 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback;
@@ -33,6 +35,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.inventory.tooltip.TooltipComponent;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 
@@ -56,9 +59,34 @@ public final class Utility {
 		private final NumberSetting listed = number("List", "How many of the nearest to list on the HUD", 6, 0, 20, 1);
 		private final Setting.Toggle markers = toggle("Markers", "Shows them in the world", true);
 		private final NumberSetting range = number("Range", "Hides markers further off, in blocks. 0 shows all", 0, 0, 5000, 100);
+		private final Setting.Toggle beams = toggle("Beams", "Draws a tall line at each place", false);
+		private final Setting.Key quick = add(new Setting.Key("Save key", "Saves where you stand, as Place 1, Place 2 and so on", -1));
 		private final List<Marker> shown = new ArrayList<>();
 
-		Waypoints() { super("Waypoints", Category.UTILITY, "Shows saved places. Add them with /wp add <name>"); }
+		Waypoints() { super("Waypoints", Category.UTILITY, "Shows saved places. Add them here or with /wp add <name>"); }
+
+		private void saveHere() {
+			if (MC.player == null) return;
+			int n = 1;
+			while (named("Place " + n)) n++;
+			put("Place " + n, MC.player.blockPosition(), 0);
+			tell("Saved Place " + n + ". For a name of your own, use /wp add <name>");
+		}
+		private static boolean named(String name) { return here().stream().anyMatch(w -> w.name().equalsIgnoreCase(name)); }
+
+		@Override protected void onKey(int key) { if (key == quick.get()) saveHere(); }
+
+		/** The places come and go, so their rows are made each time. */
+		@Override public List<Setting> settings() {
+			List<Setting> out = new ArrayList<>(super.settings());
+			out.add(new Setting.Button("Save this spot", "Saves where you stand", this::saveHere));
+			if (MC.level == null || here().isEmpty()) return out;
+			out.add(REMOVE);
+			for (Waypoint w : here()) out.add(new Setting.Button("Remove " + w.name(), "At " + w.x() + " " + w.y() + " " + w.z() + ". This cannot be undone", () -> remove(w.name())));
+			return out;
+		}
+		/** One object, as the menu remembers which groups are open. */
+		private static final Setting.Group REMOVE = new Setting.Group("Remove a place", "Places saved in this dimension");
 
 		public static List<Waypoint> here() { return Config.waypoints.getOrDefault(Worlds.key(), List.of()); }
 
@@ -116,6 +144,11 @@ public final class Utility {
 				double d = to.length(), near = Math.min(d, REACH);
 				if (d < 2) continue;
 				int color = 0xFF000000 | (m.color == 0 ? Theme.get().hud() : m.color);
+				if (beams.on()) {
+					// Drawn close like the label, and as tall as it would look from here.
+					Vec3 foot = camera.add(new Vec3(to.x, 0, to.z).scale(Math.min(1, REACH / Math.max(0.1, Math.hypot(to.x, to.z)))));
+					Gizmos.line(foot.add(0, -REACH, 0), foot.add(0, REACH * 2, 0), color & 0xFFFFFF | 0xA0000000, 3).setAlwaysOnTop();
+				}
 				Gizmos.billboardText(m.label, camera.add(to.scale(near / d)), TextGizmo.Style.forColorAndCentered(color).withScale((float) (near * 0.045))).setAlwaysOnTop();
 			}
 		}
@@ -123,7 +156,7 @@ public final class Utility {
 
 	public static final class ChatTimestamps extends Module {
 		private final Setting.Choice style = choice("Style", "24-hour or 12-hour time", "24-hour", "12-hour");
-		ChatTimestamps() { super("ChatTimestamps", Category.UTILITY, "Adds the time to chat messages"); }
+		ChatTimestamps() { super("ChatTimestamps", Category.CHAT, "Adds the time to chat messages"); }
 		public Component stamp(Component message) {
 			String time = LocalTime.now().format(DateTimeFormatter.ofPattern(style.is("24-hour") ? "HH:mm" : "h:mm a", Locale.ENGLISH));
 			return Component.empty().append(Component.literal("[" + time + "] ").withStyle(ChatFormatting.GRAY)).append(message);
@@ -180,7 +213,7 @@ public final class Utility {
 		private ClientPacketListener connection;
 		private Set<String> known;
 		private int ticks;
-		JoinNotifier() { super("JoinNotifier", Category.UTILITY, "Says when players appear in or leave the tab list"); }
+		JoinNotifier() { super("JoinNotifier", Category.CHAT, "Says when players appear in or leave the tab list"); }
 		private void restart() { known = null; ticks = 0; }
 		@Override protected void onStart() { restart(); }
 		@Override protected void onWorldChange() { restart(); }
@@ -208,9 +241,13 @@ public final class Utility {
 
 	public static final class Tooltips extends Module {
 		private final Setting.Toggle durability = toggle("Durability", "Shows uses left", true), food = toggle("Food", "Shows hunger and saturation", true),
-			contents = toggle("Containers", "Shows what is inside shulker boxes", true);
+			contents = toggle("Containers", "Shows what is inside shulker boxes", true), maps = toggle("Maps", "Shows the picture of maps you have seen", true),
+			fuel = toggle("Fuel", "Shows how many items it smelts", false), repair = toggle("Repair cost", "Shows the extra levels an anvil asks for past repairs", false);
 		Tooltips() { super("BetterTooltips", Category.UTILITY, "Adds more to item tooltips"); }
-		public boolean showsContents() { return isActive() && contents.on(); }
+		public Optional<TooltipComponent> picture(ItemStack item) {
+			Optional<TooltipComponent> inside = isActive() && contents.on() ? ContainerPreview.of(item) : Optional.empty();
+			return inside.isPresent() || !isActive() || !maps.on() ? inside : MapPreview.of(item);
+		}
 		private void add(ItemStack item, boolean advanced, List<Component> lines) {
 			if (!isActive()) return;
 			// Vanilla's advanced tooltips (F3+H) already show durability.
@@ -219,6 +256,10 @@ public final class Utility {
 			var f = item.get(DataComponents.FOOD);
 			if (food.on() && f != null)
 				lines.add(Component.literal(String.format(Locale.ROOT, "Food: %d, saturation: %.1f", f.nutrition(), f.saturation())).withStyle(ChatFormatting.GRAY));
+			int burns = fuel.on() && MC.level != null ? MC.level.fuelValues().burnDuration(item) : 0, cost = item.getOrDefault(DataComponents.REPAIR_COST, 0);
+			// A furnace takes 200 ticks for each item.
+			if (burns > 0) lines.add(Component.literal("Fuel: smelts " + (burns % 200 == 0 ? "" + burns / 200 : String.format(Locale.ROOT, "%.1f", burns / 200.0))).withStyle(ChatFormatting.GRAY));
+			if (repair.on() && cost > 0) lines.add(Component.literal("Repair cost: " + cost + (cost == 1 ? " level more" : " levels more")).withStyle(ChatFormatting.GRAY));
 		}
 	}
 
@@ -246,7 +287,8 @@ public final class Utility {
 
 	public static void register() {
 		ItemTooltipCallback.EVENT.register((item, context, type, lines) -> Modules.TOOLTIPS.guarded(() -> Modules.TOOLTIPS.add(item, type.isAdvanced(), lines)));
-		TooltipComponentCallback.EVENT.register(c -> c instanceof ContainerPreview p ? p : null);
+		TooltipComponentCallback.EVENT.register(c -> c instanceof ContainerPreview p ? p : c instanceof MapPreview m ? m : null);
+		Tweaks.Reconnect.register();
 		// Client commands: these are handled here and never reach the server.
 		ClientCommandRegistrationCallback.EVENT.register((dispatcher, access) -> {
 			dispatcher.register(literal("wp")
@@ -270,7 +312,14 @@ public final class Utility {
 			dispatcher.register(literal("rift").executes(c -> {
 				RiftClient.openNext = true;
 				return 1;
-			}).then(literal("profile")
+			}).then(literal("toggle").then(argument("module", StringArgumentType.word())
+				.suggests((c, b) -> SharedSuggestionProvider.suggest(Modules.ALL.stream().filter(m -> !m.alwaysOn).map(m -> m.name), b)).executes(c -> {
+					String name = StringArgumentType.getString(c, "module");
+					Module m = Modules.ALL.stream().filter(k -> !k.alwaysOn && k.name.equalsIgnoreCase(name)).findFirst().orElse(null);
+					if (m != null) m.toggle();
+					tell(m == null ? "No module called " + name : m.name + (m.enabled ? " is on" : " is off"));
+					return 1;
+				}))).then(literal("profile")
 				.then(literal("save").then(profile(Profiles::save)))
 				.then(literal("load").then(profile(Profiles::load)))
 				.then(literal("delete").then(profile(Profiles::delete)))

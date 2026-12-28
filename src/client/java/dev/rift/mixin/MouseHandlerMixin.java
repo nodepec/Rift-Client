@@ -21,6 +21,7 @@ abstract class MouseHandlerMixin {
 	private void rift$turn(LocalPlayer player, double dx, double dy, Operation<Void> original) {
 		double s = Modules.ZOOM.mouseScale();
 		if (Modules.FREECAM.isActive()) Modules.FREECAM.turn(dx * s, dy * s);
+		else if (Modules.FREE_LOOK.turns()) Modules.FREE_LOOK.turn(dx * s, dy * s);
 		else original.call(player, dx * s, dy * s);
 	}
 

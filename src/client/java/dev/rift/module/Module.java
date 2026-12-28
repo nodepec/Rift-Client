@@ -8,7 +8,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.world.phys.Vec3;
 
 public abstract class Module {
-	public enum Category { RENDER("Render"), HUD("HUD"), UTILITY("Utility"), CLIENT("Client");
+	public enum Category { RENDER("Render"), WORLD("World"), HUD("HUD"), UTILITY("Utility"), CHAT("Chat"), CLIENT("Client");
 		public final String title;
 		Category(String title) { this.title = title; }
 	}
@@ -45,11 +45,16 @@ public abstract class Module {
 	public List<Setting> settings() { return settings; }
 
 	protected final <S extends Setting> S add(S s) {
+		settings.add(link(s));
+		return s;
+	}
+
+	/** Watches a setting without listing it. */
+	protected final <S extends Setting> S link(S s) {
 		s.listen(() -> {
 			onSettingChanged();
 			Config.markDirty();
 		});
-		settings.add(s);
 		return s;
 	}
 
@@ -60,7 +65,9 @@ public abstract class Module {
 	protected final Setting.Toggle toggle(String name, String description, boolean on) { return add(new Setting.Toggle(name, description, on)); }
 	protected final Setting.Choice choice(String name, String description, String... options) { return add(new Setting.Choice(name, description, options)); }
 	protected final Setting.Color color(String name, String description, int rgb) { return add(new Setting.Color(name, description, rgb)); }
-	protected final Setting.Names names(String name, String description, net.minecraft.core.Registry<?> known) { return add(new Setting.Names(name, description, known)); }
+	protected final Setting.Names names(String name, String description, net.minecraft.core.Registry<?> known) { return names(name, description, known, ""); }
+	protected final Setting.Names names(String name, String description, net.minecraft.core.Registry<?> known, String initial) { return add(new Setting.Names(name, description, known, initial)); }
+	protected final Setting.Text text(String name, String description, String initial) { return add(new Setting.Text(name, description, initial)); }
 	protected final void group(String name, String description) { add(new Setting.Group(name, description)); }
 	protected final Setting.Button button(String name, String description, Runnable action) { return add(new Setting.Button(name, description, action)); }
 
@@ -131,6 +138,12 @@ public abstract class Module {
 	protected void onSettingChanged() {}
 
 	protected void tick() {}
+
+	/** Any key pressed in the world while running, for a Setting.Key of its own. */
+	protected void onKey(int key) {}
+
+	/** A word on how it is set, for the module list. Empty for none. */
+	public String info() { return ""; }
 
 	/** Every frame, for shapes in the world that must follow the camera. */
 	protected void frame(Vec3 camera, float partial) {}

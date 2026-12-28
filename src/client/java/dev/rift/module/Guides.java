@@ -1,17 +1,28 @@
 package dev.rift.module;
 
+import com.mojang.blaze3d.platform.InputConstants;
+import dev.rift.mixin.GameModeAccess;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gizmos.GizmoStyle;
 import net.minecraft.gizmos.Gizmos;
+import net.minecraft.gizmos.TextGizmo;
+import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.SpawnPlacements;
 import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
-/** Drawings in the world that help you build. */
+/** Drawings in the world that help you build and find your way. */
 public final class Guides {
 	private Guides() {}
 
@@ -25,7 +36,7 @@ public final class Guides {
 		private final List<Spot> spots = new ArrayList<>();
 		private int wait;
 		private BlockPos from;
-		LightLevels() { super("LightLevels", Category.RENDER, "Marks floors where monsters can spawn"); }
+		LightLevels() { super("LightLevels", Category.WORLD, "Marks floors where monsters can spawn"); }
 
 		@Override protected void onStart() { wait = 0; }
 		@Override protected void onStop() { spots.clear(); }
@@ -75,12 +86,13 @@ public final class Guides {
 		private boolean stale = true;
 		private List<BlockPos> near = List.of();
 		private int drawn, wait;
-		BuildGuide() { super("BuildGuide", Category.RENDER, "Shows where blocks go for circles, spheres and more"); }
+		BuildGuide() { super("BuildGuide", Category.WORLD, "Shows where blocks go for circles, spheres and more"); }
 
 		@Override protected void onStart() { wait = 0; if (!centre.here()) centre.setHere(); }
 		@Override protected void onWorldChange() { wait = 0; near = List.of(); }
 		@Override protected void onSettingChanged() { stale = true; wait = 0; }
 
+		@Override public String info() { return shape.get(); }
 		public int size() { return blocks.size(); }
 		public int drawn() { return drawn; }
 
@@ -126,10 +138,133 @@ public final class Guides {
 				if (!hideDone.on() || MC.level.getBlockState(b).canBeReplaced()) out.add(b);
 			}
 			if (out.size() > MAX) {
-				out.sort(java.util.Comparator.comparingDouble(b -> b.distToCenterSqr(me)));
+				out.sort(Comparator.comparingDouble(b -> b.distToCenterSqr(me)));
 				out = out.subList(0, MAX);
 			}
 			near = out;
+		}
+	}
+
+	/** The way you came, for finding it again. */
+	public static final class Breadcrumbs extends Module {
+		private static final double STEP = 0.6, JUMP = 8, FAR = 160;
+		private final NumberSetting length = number("Length", "How much of your path to keep, in blocks", 500, 50, 3000, 50), width = number("Width", "Thickness of the line", 2, 1, 6, 0.5);
+		private final Setting.Color color = color("Colour", "Colour of the line", 0xFFB347);
+		private final Setting.Toggle fade = toggle("Fade", "Makes the oldest part fainter", true), walls = toggle("Through walls", "Shows the line behind blocks too", false);
+		/** The last of a run has a break after it, where you teleported. */
+		private record Crumb(Vec3 at, boolean last) {}
+		private final ArrayDeque<Crumb> path = new ArrayDeque<>();
+		Breadcrumbs() {
+			super("Breadcrumbs", Category.WORLD, "Draws a line where you have been");
+			button("Clear", "Forgets the path so far", path::clear);
+		}
+		public int size() { return path.size(); }
+		@Override protected void onStop() { path.clear(); }
+		@Override protected void onWorldChange() { path.clear(); }
+		@Override protected void tick() {
+			Vec3 now = MC.player.position().add(0, 0.12, 0);
+			Crumb before = path.peekLast();
+			double moved = before == null ? STEP : before.at.distanceTo(now);
+			if (moved > JUMP) {
+				path.removeLast();
+				path.add(new Crumb(before.at, true));
+			}
+			if (moved >= STEP) path.add(new Crumb(now, false));
+			while (path.size() > length.get() / STEP) path.removeFirst();
+			if (MC.options.hideGui) return;
+			Crumb from = null;
+			int i = 0;
+			for (Crumb to : path) {
+				i++;
+				if (from != null && !from.last && to.at.closerThan(now, FAR)) line(from.at, to.at, i);
+				from = to;
+			}
+			if (from != null && !from.last) line(from.at, now, i);
+		}
+		private void line(Vec3 a, Vec3 b, int i) {
+			var g = Gizmos.line(a, b, color.argb(fade.on() ? 0.15 + 0.85 * i / path.size() : 1), (float) width.get());
+			if (walls.on()) g.setAlwaysOnTop();
+		}
+	}
+
+	/** Two marked blocks, the box between them and its size. */
+	public static final class Measure extends Module {
+		private static final int REACH = 128;
+		private final Setting.Key mark = add(new Setting.Key("Mark key", "Marks the block you look at: first one corner, then the other", InputConstants.KEY_N));
+		private final Setting.Color color = color("Colour", "Colour of the box", 0x7CFC9A);
+		private BlockPos a, b;
+		Measure() {
+			super("Measure", Category.WORLD, "Measures between two blocks. Look at one and press N");
+			button("Clear", "Forgets both corners", () -> a = b = null);
+		}
+		@Override protected void onStop() { a = b = null; }
+		@Override protected void onWorldChange() { a = b = null; }
+		@Override protected void onKey(int key) {
+			if (key != mark.get()) return;
+			if (!(MC.player.pick(REACH, 1, false) instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) {
+				say("No block there to mark");
+			} else if (a == null || b != null) {
+				a = hit.getBlockPos();
+				b = null;
+				say("First corner marked. Now mark the other");
+			} else {
+				b = hit.getBlockPos();
+				say(size());
+			}
+		}
+		private static void say(String s) { MC.gui.setOverlayMessage(Component.literal(s), false); }
+		/** Counts both end blocks, as you would when building. */
+		public String size() {
+			if (a == null || b == null) return "";
+			int x = Math.abs(a.getX() - b.getX()) + 1, y = Math.abs(a.getY() - b.getY()) + 1, z = Math.abs(a.getZ() - b.getZ()) + 1;
+			return x + " x " + y + " x " + z + ", " + (long) x * y * z + " blocks, " + String.format(Locale.ROOT, "%.1f", Math.sqrt(a.distSqr(b))) + " apart";
+		}
+		@Override public String info() { return a != null && b != null ? (Math.abs(a.getX() - b.getX()) + 1) + "x" + (Math.abs(a.getY() - b.getY()) + 1) + "x" + (Math.abs(a.getZ() - b.getZ()) + 1) : ""; }
+		@Override protected void tick() {
+			if (a == null || MC.options.hideGui) return;
+			BlockPos to = b == null ? a : b;
+			var box = AABB.encapsulatingFullBlocks(a, to).inflate(0.01);
+			Gizmos.cuboid(box, GizmoStyle.strokeAndFill(color.argb(), 2.5f, color.argb(0.12))).setAlwaysOnTop();
+			if (b == null) return;
+			Vec3 at = box.getCenter();
+			Gizmos.billboardText(size(), at, TextGizmo.Style.forColorAndCentered(0xFFFFFFFF)
+				.withScale((float) (Math.max(4, at.distanceTo(MC.player.getEyePosition())) * 0.045))).setAlwaysOnTop();
+		}
+	}
+
+	/** Your own mining only. */
+	public static final class BreakProgress extends Module {
+		private final Setting.Choice style = choice("Style", "How the box moves as you mine", "Shrink", "Grow", "None");
+		private final Setting.Toggle percent = toggle("Percent", "Shows how far through you are", true), time = toggle("Time left", "Shows the seconds left at this speed", true);
+		private final NumberSetting fill = number("Fill", "Tints the box, in percent", 30, 0, 80, 5);
+		private String label = "";
+		BreakProgress() { super("BreakProgress", Category.WORLD, "Shows how far through a block you are"); }
+		public String label() { return label; }
+		@Override protected void onStop() { label = ""; }
+		@Override protected void frame(Vec3 camera, float partial) {
+			label = "";
+			if (MC.options.hideGui || !MC.gameMode.isDestroying()) return;
+			var mining = (GameModeAccess) MC.gameMode;
+			BlockPos at = mining.rift$at();
+			var state = MC.level.getBlockState(at);
+			var shape = state.getShape(MC.level, at);
+			float each = state.getDestroyProgress(MC.player, MC.level, at);
+			if (shape.isEmpty() || each <= 0) return;
+			double done = Math.clamp(mining.rift$progress() + each * partial, 0, 1);
+			var whole = shape.bounds().move(at);
+			int rgb = Mth.hsvToRgb((float) done / 3, 0.75f, 1) & 0xFFFFFF;
+			if (!style.is("None")) {
+				double gone = style.is("Shrink") ? done : 1 - done;
+				var box = whole.inflate(0.004 - whole.getXsize() / 2 * gone, 0.004 - whole.getYsize() / 2 * gone, 0.004 - whole.getZsize() / 2 * gone);
+				Gizmos.cuboid(box, GizmoStyle.strokeAndFill(0xFF000000 | rgb, 2, (int) (fill.get() * 2.55) << 24 | rgb)).setAlwaysOnTop();
+			}
+			List<String> parts = new ArrayList<>();
+			if (percent.on()) parts.add((int) (done * 100) + "%");
+			if (time.on()) parts.add(String.format(Locale.ROOT, "%.1fs", (1 - done) / each / 20));
+			label = String.join("  ", parts);
+			// Just off the block, on the side you see.
+			Vec3 middle = whole.getCenter(), out = camera.subtract(middle).normalize().scale(0.95);
+			if (!label.isEmpty()) Gizmos.billboardText(label, middle.add(out), TextGizmo.Style.forColorAndCentered(0xFFFFFFFF).withScale(0.2f)).setAlwaysOnTop();
 		}
 	}
 }

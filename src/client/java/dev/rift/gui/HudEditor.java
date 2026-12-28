@@ -38,7 +38,7 @@ public final class HudEditor extends Screen {
 			g.fill(0, high / 2, wide, high / 2 + 1, 0x40FFFFFF);
 		}
 		String[] help = boxes.isEmpty() ? new String[] {"No HUD parts are on. Turn some on in the menu first"}
-			: new String[] {over == null && dragging == null ? "Drag parts of the HUD to move them" : (dragging != null ? dragging : over.module()).name, "Right click puts one back. R resets all. Esc is done"};
+			: new String[] {over == null && dragging == null ? "Drag parts of the HUD to move them" : (dragging != null ? dragging : over.module()).name, "Mouse wheel resizes. Right click puts one back. R resets all"};
 		int w = 12 + Math.max(font.width(help[0]), help.length > 1 ? font.width(help[1]) : 0), h = 6 + help.length * 11, x = (wide - w) / 2, y = high * 2 / 3;
 		g.nextStratum();
 		Theme.panel(g, x, y, w, h, Theme.get().panel());
@@ -63,6 +63,7 @@ public final class HudEditor extends Screen {
 			dragY = y - b.y();
 		} else if (e.button() == 1) {
 			b.module().place = null;
+			b.module().scale.reset();
 			Config.markDirty();
 		}
 		return true;
@@ -75,6 +76,14 @@ public final class HudEditor extends Screen {
 			int x = snap((int) (e.x() * Theme.toUnits() - dragX), b.w(), Theme.unitsWide()), y = snap((int) (e.y() * Theme.toUnits() - dragY), b.h(), Theme.unitsHigh());
 			dragging.place = Hud.placeAt(x, y, b.w(), b.h());
 		}
+		return true;
+	}
+
+	@Override public boolean mouseScrolled(double x, double y, double dx, double dy) {
+		Box b = at(Hud.layout(true), x * Theme.toUnits(), y * Theme.toUnits());
+		if (b == null || dy == 0) return super.mouseScrolled(x, y, dx, dy);
+		var scale = b.module().scale;
+		scale.set(scale.get() + Math.signum(dy) * scale.step);
 		return true;
 	}
 
@@ -94,7 +103,10 @@ public final class HudEditor extends Screen {
 
 	@Override public boolean keyPressed(net.minecraft.client.input.KeyEvent e) {
 		if (e.key() != com.mojang.blaze3d.platform.InputConstants.KEY_R) return super.keyPressed(e);
-		for (Module m : Modules.ALL) if (m instanceof HudModule h) h.place = null;
+		for (Module m : Modules.ALL) if (m instanceof HudModule h) {
+			h.place = null;
+			h.scale.reset();
+		}
 		Config.markDirty();
 		return true;
 	}

@@ -18,10 +18,10 @@ abstract class MinecraftMixin {
 		return glowing || Modules.ESP.outlines(entity);
 	}
 
-	/** In Freecam the body would act on whatever it faces, which you cannot see. */
+	/** In Freecam the body would act on whatever it faces, which you cannot see. ToolSaver holds back worn tools. */
 	@Inject(method = "startAttack", at = @At("HEAD"), cancellable = true)
 	private void rift$noAttack(CallbackInfoReturnable<Boolean> cir) {
-		if (Modules.FREECAM.blocksClicks()) cir.setReturnValue(false);
+		if (Modules.FREECAM.blocksClicks() || Modules.TOOL_SAVER.stops()) cir.setReturnValue(false);
 	}
 
 	@Inject(method = {"startUseItem", "pickBlock"}, at = @At("HEAD"), cancellable = true)
@@ -31,6 +31,6 @@ abstract class MinecraftMixin {
 
 	@ModifyVariable(method = "continueAttack", at = @At("HEAD"), argsOnly = true)
 	private boolean rift$noMining(boolean mining) {
-		return mining && !Modules.FREECAM.blocksClicks();
+		return mining && !Modules.FREECAM.blocksClicks() && !Modules.TOOL_SAVER.stops();
 	}
 }

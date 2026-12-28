@@ -23,16 +23,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicReference;
-import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
-import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.CameraType;
-import net.minecraft.client.GuiMessage;
-import net.minecraft.client.Screenshot;
-import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.gui.components.debug.DebugScreenEntries;
 import net.minecraft.client.gui.components.debug.DebugScreenEntryStatus;
 import net.minecraft.client.gui.screens.inventory.ContainerScreen;
@@ -46,61 +40,11 @@ import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.MixinEnvironment;
 
 @SuppressWarnings("UnstableApiUsage")
-public final class RiftTest implements FabricClientGameTest {
-	private final List<String> failures = new ArrayList<>();
-	private ClientGameTestContext ctx;
-	private TestServerContext server;
-
-	private void check(String what, boolean ok, Object detail) {
-		System.out.println("[RIFT-TEST] " + (ok ? "PASS " : "FAIL ") + what + ": " + detail);
-		if (!ok) failures.add(what + ": " + detail);
-	}
-
-	private static Module module(String name) {
-		return Modules.ALL.stream().filter(m -> m.name.equals(name)).findFirst().orElseThrow();
-	}
-
-	@SuppressWarnings("unchecked")
-	private static <S extends Setting> S setting(String module, String name) {
-		return (S) module(module).settings().stream().filter(s -> s.name.equals(name)).findFirst().orElseThrow();
-	}
-
-	private void set(boolean on, String... names) {
-		ctx.runOnClient(mc -> { for (String n : names) module(n).enabled = on; });
-		ctx.waitTicks(2);
-	}
-
-	private Vec3 pos() { return ctx.computeOnClient(mc -> mc.player.position()); }
-	private Vec3 camera() { return ctx.computeOnClient(mc -> mc.gameRenderer.getMainCamera().position()); }
-	private List<String> lines() { return ctx.computeOnClient(mc -> Hud.lines()); }
-
-	@SuppressWarnings("unchecked")
-	private List<String> chat() {
-		return ctx.computeOnClient(mc -> {
-			try {
-				var f = ChatComponent.class.getDeclaredField("allMessages");
-				f.setAccessible(true);
-				return ((List<GuiMessage>) f.get(mc.gui.getChat())).stream().map(m -> m.content().getString()).toList();
-			} catch (ReflectiveOperationException e) {
-				throw new AssertionError(e);
-			}
-		});
-	}
-
-	/** What the player really saw. The test's own screenshots are drawn during a tick, where shapes for one frame do not appear. */
-	private void photo(String name) {
-		ctx.waitTicks(2);
-		ctx.runOnClient(mc -> Screenshot.grab(mc.gameDirectory, name + ".png", mc.getMainRenderTarget(), 1, m -> {}));
-		ctx.waitTicks(5);
-	}
-
-	private void tp(String where) {
-		server.runCommand("tp @p " + where);
-		ctx.waitTicks(5);
-	}
-
+/** The first half: settings, the modules from before 3.2, and the menu. */
+public final class RiftTest extends TestKit {
 	@Override
 	public void runTest(ClientGameTestContext context) {
+		if (skips(1)) return;
 		ctx = context;
 		context.runOnClient(mc -> MixinEnvironment.getCurrentEnvironment().audit());
 		context.getInput().resizeWindow(1920, 1080);
@@ -129,7 +73,7 @@ public final class RiftTest implements FabricClientGameTest {
 			ctx.waitTicks(2);
 			check("All modules stop", Modules.ALL.stream().noneMatch(m -> m.isActive() && !m.alwaysOn), "none active");
 		}
-		if (!failures.isEmpty()) throw new AssertionError(String.join("; ", failures));
+		finish();
 	}
 
 	private static void reload(String detectlab, String rift) throws IOException {
@@ -396,34 +340,9 @@ public final class RiftTest implements FabricClientGameTest {
 		});
 	}
 
-	/** Of the middle of the screen, from 0 to 255. */
-	private double brightness() { return brightness(0.4, 0.4, 0.6, 0.6); }
-
-	/** Average from 0 to 255 of part of the screen, given as fractions of its size. */
-	private double brightness(double left, double top, double right, double bottom) {
-		ctx.waitTicks(4);
-		AtomicReference<Double> out = new AtomicReference<>();
-		ctx.runOnClient(mc -> Screenshot.takeScreenshot(mc.getMainRenderTarget(), image -> {
-			long sum = 0;
-			int n = 0;
-			for (int x = (int) (image.getWidth() * left); x < image.getWidth() * right; x += 4) for (int y = (int) (image.getHeight() * top); y < image.getHeight() * bottom; y += 4, n++) {
-				int c = image.getPixel(x, y);
-				sum += (c >> 16 & 255) + (c >> 8 & 255) + (c & 255);
-			}
-			out.set(sum / 3.0 / n);
-			image.close();
-		}));
-		ctx.waitFor(mc -> out.get() != null);
-		return out.get();
-	}
-
 	private List<String> marked() {
 		ctx.waitTicks(12);
 		return ctx.computeOnClient(mc -> Modules.ESP.marked());
-	}
-
-	private void choose(String module, String setting, String option) {
-		ctx.runOnClient(mc -> { Setting.Choice c = setting(module, setting); while (!c.is(option)) c.step(1); });
 	}
 
 	private void esp() {
@@ -584,7 +503,7 @@ public final class RiftTest implements FabricClientGameTest {
 
 	/** The middle of a row, in pixels. Windows are 118 wide with gaps of 4, centred, from y 54, at 2 pixels a unit. */
 	private void click(int window, int row, int button) {
-		ctx.getInput().setCursorPos((238 + window * 122 + 40) * 2, (54 + 13 + row * 12 + 6) * 2);
+		ctx.getInput().setCursorPos((116 + window * 122 + 40) * 2, (54 + 13 + row * 12 + 6) * 2);
 		ctx.waitTick();
 		ctx.getInput().pressMouse(button);
 		ctx.waitTicks(2);
@@ -593,13 +512,13 @@ public final class RiftTest implements FabricClientGameTest {
 	private void gui() {
 		ctx.getInput().pressKey(InputConstants.KEY_RSHIFT);
 		ctx.waitForScreen(ClickGui.class);
-		click(0, 14, 0);
+		click(0, 13, 0);
 		check("GUI click", module("Zoom").enabled, "clicking Zoom turned it on");
-		click(0, 14, 2);
+		click(0, 13, 2);
 		check("GUI favourite", module("Zoom").favorite, "middle click starred Zoom");
 		click(0, 0, 1);
-		click(3, 0, 1);
-		click(3, 1, 0);
+		click(5, 0, 1);
+		click(5, 1, 0);
 		check("GUI choice", Modules.INTERFACE.theme.is("Ocean"), Modules.INTERFACE.theme.get());
 		ctx.takeScreenshot("11-gui-ocean");
 		// Zoom is first now: factor, three toggles, then its key.

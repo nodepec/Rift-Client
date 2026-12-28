@@ -1,9 +1,14 @@
 package dev.rift.module;
 
-import java.util.function.Predicate;
 import dev.rift.mixin.LightTextureAccess;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
 import java.util.Set;
+import java.util.function.Predicate;
+import net.minecraft.client.CameraType;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gizmos.GizmoStyle;
 import net.minecraft.gizmos.Gizmos;
@@ -53,6 +58,7 @@ public final class Visual {
 		private double current = 1, extra = 1;
 		private long last;
 		Zoom() { super("Zoom", Category.RENDER, "Narrows the field of view. Holds by default: set a key"); hold = true; }
+		@Override public String info() { return String.format(Locale.ROOT, "%.1fx", current); }
 		@Override protected void onStart() { extra = 1; }
 		public float apply(float fov) {
 			double target = isActive() ? Math.max(1, factor.get() * extra) : 1;
@@ -77,7 +83,8 @@ public final class Visual {
 
 	public static final class TimeChanger extends Module {
 		private final NumberSetting time = number("Time", "In game ticks: 0 is sunrise, 6000 noon, 18000 midnight", 6000, 0, 23500, 500);
-		TimeChanger() { super("TimeChanger", Category.RENDER, "Shows a fixed time of day, on your screen only"); }
+		TimeChanger() { super("TimeChanger", Category.WORLD, "Shows a fixed time of day, on your screen only"); }
+		@Override public String info() { return String.format(Locale.ROOT, "%02d:%02d", (int) (time.get() / 1000 + 6) % 24, (int) (time.get() % 1000 * 0.06)); }
 		public long time() { return (long) time.get(); }
 	}
 
@@ -111,10 +118,75 @@ public final class Visual {
 		public final Setting.Toggle pumpkin = toggle("Pumpkin", "Hides the carved pumpkin overlay", true), totem = toggle("Totem", "Hides the totem animation", false),
 			vignette = toggle("Vignette", "Hides the dark screen edges", true), bossBars = toggle("Boss bars", "Hides boss bars", false),
 			scoreboard = toggle("Scoreboard", "Hides the scoreboard on the right", false), particles = toggle("Particles", "Hides all particles", false),
-			frost = toggle("Frost", "Hides the icy edges in powder snow", false), portal = toggle("Portal", "Hides the purple swirl inside a Nether portal", false),
+			nausea = toggle("Nausea", "Stops the view wobbling from nausea", false), blindness = toggle("Blindness", "Hides the dark of the Blindness and Darkness effects", false),
+			fog = toggle("Distance fog", "Hides the haze at the edge of what you can see", false), thickFog = toggle("Thick fog", "Clears the view in water, lava and powder snow", false),
+			titles = toggle("Titles", "Hides large text in the middle of the screen", false), itemNames = toggle("Item names", "Hides the name above the hotbar when you change item", false),
+			glint = toggle("Enchant glint", "Hides the shimmer on enchanted items", false), frost = toggle("Frost", "Hides the icy edges in powder snow", false), portal = toggle("Portal", "Hides the purple swirl inside a Nether portal", false),
 			effects = toggle("Effect icons", "Hides potion icons at the top right", false), popups = toggle("Pop-ups", "Hides recipe and advancement pop-ups", false);
 		NoRender() { super("NoRender", Category.RENDER, "Hides overlays and effects you choose"); }
 		public boolean hides(Setting.Toggle what) { return isActive() && what.on(); }
+	}
+
+	/** Turns the camera round you. Your player keeps facing, and walking, the way it was. */
+	public static final class FreeLook extends Module {
+		private final Setting.Toggle limit = toggle("Limit up and down", "Stops at straight up and straight down", true);
+		private CameraType before;
+		public float yaw, pitch;
+		FreeLook() { super("FreeLook", Category.RENDER, "Looks around you without turning. Holds by default: set a key"); hold = true; }
+		@Override protected void onStart() {
+			yaw = MC.player.getYRot();
+			pitch = MC.player.getXRot();
+			before = MC.options.getCameraType();
+			// From your own eyes the crosshair would point at one thing and your hand at another.
+			if (before.isFirstPerson()) MC.options.setCameraType(CameraType.THIRD_PERSON_BACK);
+		}
+		@Override protected void onStop() {
+			if (before != null && before.isFirstPerson()) MC.options.setCameraType(before);
+			before = null;
+		}
+		public boolean turns() { return isActive() && !Modules.FREECAM.isActive() && !MC.options.getCameraType().isFirstPerson(); }
+		public void turn(double dx, double dy) {
+			yaw += (float) dx * 0.15f;
+			pitch += (float) dy * 0.15f;
+			if (limit.on()) pitch = Mth.clamp(pitch, -90, 90);
+		}
+	}
+
+	public static final class Crosshair extends Module {
+		private final Setting.Choice style = choice("Style", "Shape of the crosshair", "Cross", "Dot", "Cross and dot", "T", "Square", "None");
+		private final Setting.Color color = color("Colour", "Colour of the crosshair", 0xFFFFFF);
+		private final NumberSetting length = number("Length", "How long each arm is, in pixels", 10, 1, 40, 1), gap = number("Gap", "Space in the middle, in pixels", 4, 0, 30, 1),
+			thick = number("Thickness", "In pixels", 2, 1, 10, 1), opacity = number("Opacity", "In percent", 100, 10, 100, 5);
+		private final Setting.Toggle outline = toggle("Outline", "Puts a dark edge round it, so it shows on any background", true);
+		Crosshair() { super("Crosshair", Category.RENDER, "Draws a crosshair of your own"); }
+		public void draw(GuiGraphics g) {
+			float unit = 1f / MC.getWindow().getGuiScale();
+			int w = MC.getWindow().getWidth(), h = MC.getWindow().getHeight(), t = (int) thick.get(), n = (int) length.get(), o = (int) gap.get();
+			// In screen pixels, so it is sharp and centred at any GUI scale.
+			int x = (w - t) / 2, y = (h - t) / 2;
+			g.pose().pushMatrix();
+			g.pose().scale(unit, unit);
+			List<int[]> parts = new ArrayList<>();
+			boolean cross = style.is("Cross") || style.is("Cross and dot") || style.is("T");
+			if (cross) {
+				if (!style.is("T")) parts.add(new int[] {x, y - o - n, t, n});
+				parts.add(new int[] {x, y + t + o, t, n});
+				parts.add(new int[] {x - o - n, y, n, t});
+				parts.add(new int[] {x + t + o, y, n, t});
+			}
+			if (style.is("Dot") || style.is("Cross and dot")) parts.add(new int[] {x, y, t, t});
+			if (style.is("Square")) {
+				int left = x - o - t, top = y - o - t, side = o * 2 + t * 3;
+				parts.add(new int[] {left, top, side, t});
+				parts.add(new int[] {left, top + side - t, side, t});
+				parts.add(new int[] {left, top + t, t, side - 2 * t});
+				parts.add(new int[] {left + side - t, top + t, t, side - 2 * t});
+			}
+			double solid = opacity.get() / 100;
+			if (outline.on()) for (int[] p : parts) g.fill(p[0] - 1, p[1] - 1, p[0] + p[2] + 1, p[1] + p[3] + 1, (int) (solid * 200) << 24);
+			for (int[] p : parts) g.fill(p[0], p[1], p[0] + p[2], p[1] + p[3], color.argb(solid));
+			g.pose().popMatrix();
+		}
 	}
 
 	public static final class XRay extends Module {
@@ -177,6 +249,7 @@ public final class Visual {
 		private float health;
 		public float yaw, pitch;
 		Freecam() { super("Freecam", Category.RENDER, "Moves the camera while your player stands still"); }
+		@Override public String info() { return speed.text(); }
 		@Override protected void onStart() {
 			last = pos = MC.player.getEyePosition();
 			yaw = MC.player.getYRot();

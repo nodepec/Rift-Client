@@ -6,6 +6,7 @@ import dev.rift.gui.Hud;
 import dev.rift.module.Modules;
 import dev.rift.module.Utility;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
@@ -19,6 +20,7 @@ import org.slf4j.LoggerFactory;
 public final class RiftClient implements ClientModInitializer {
 	public static final String ID = "rift";
 	public static final Logger LOG = LoggerFactory.getLogger("Rift");
+	public static final String VERSION = FabricLoader.getInstance().getModContainer(ID).map(m -> m.getMetadata().getVersion().getFriendlyString()).orElse("");
 	public static KeyMapping open;
 	/** Set by /rift, as the chat screen closes after the command runs. */
 	public static boolean openNext;

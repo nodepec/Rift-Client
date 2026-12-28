@@ -1,5 +1,6 @@
 package dev.rift.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import dev.rift.module.Modules;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.util.Mth;
@@ -18,6 +19,10 @@ abstract class LightTextureMixin {
 	private float rift$ambientFactor(float factor) {
 		return Mth.lerp(Modules.FULLBRIGHT.amount(), factor, 1);
 	}
+
+	/** NoRender: the Darkness effect also dims the light in pulses. */
+	@ModifyExpressionValue(method = "updateLightTexture", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;getEffectBlendFactor(Lnet/minecraft/core/Holder;F)F"))
+	private float rift$noDarkness(float amount) { return Modules.NO_RENDER.hides(Modules.NO_RENDER.blindness) ? 0 : amount; }
 
 	/** AmbientColor is the second vec3. */
 	@ModifyArg(method = "updateLightTexture", at = @At(value = "INVOKE", ordinal = 1,

@@ -13,8 +13,12 @@ public final class ClientModules {
 	private ClientModules() {}
 
 	public static final class Interface extends Module {
-		public final Setting.Choice theme = choice("Theme", "Colours of the menu and HUD", "Rose", "Ocean", "Forest", "Amber", "High contrast"),
+		public final Setting.Choice theme = choice("Theme", "Colours of the menu and HUD", "Rose", "Ocean", "Forest", "Amber", "Violet", "Slate", "Custom", "High contrast"),
 			size = choice("Size", "Size of the menu and HUD", "Normal", "Large", "Small");
+		public final Setting.Color custom = color("Custom colour", "Used by the Custom theme", 0x2AA7A0);
+		public final Setting.Choice behind = choice("Menu background", "What happens to the world behind the menu", "Dim", "Blur", "Clear");
+		public final Setting.Toggle motion = toggle("Menu motion", "Slides the menu in and fades switches", true),
+			notices = toggle("Pop-ups", "Says at the bottom right when a key switches a module", true);
 		public final Setting.Toggle hudBackground = toggle("HUD background", "Puts a dark panel behind HUD text", false),
 			debug = toggle("Debug log", "Notes in the game log when modules start and stop", false);
 		Interface() {

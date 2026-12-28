@@ -1,5 +1,6 @@
 package dev.rift.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.mojang.blaze3d.vertex.PoseStack;
 import dev.rift.module.Modules;
@@ -23,6 +24,10 @@ abstract class GameRendererMixin {
 	private boolean rift$noOutlineInFreecam(boolean shown) {
 		return shown && !Modules.FREECAM.blocksClicks();
 	}
+
+	/** NoRender: nausea wobbles the whole picture. */
+	@ModifyExpressionValue(method = "renderLevel", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;getEffectBlendFactor(Lnet/minecraft/core/Holder;F)F"))
+	private float rift$noNausea(float amount) { return Modules.NO_RENDER.hides(Modules.NO_RENDER.nausea) ? 0 : amount; }
 
 	@Inject(method = "bobHurt", at = @At("HEAD"), cancellable = true)
 	private void rift$noHurtCam(PoseStack pose, float partial, CallbackInfo ci) {

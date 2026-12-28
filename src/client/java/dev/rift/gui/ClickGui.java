@@ -8,8 +8,11 @@ import dev.rift.module.Modules;
 import dev.rift.module.NumberSetting;
 import dev.rift.module.Setting;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Locale;
 import java.util.Set;
 import net.minecraft.client.gui.GuiGraphics;
@@ -36,12 +39,18 @@ public final class ClickGui extends Screen {
 	private String search = "";
 	/** The row waiting for a key press: a Module, or a Setting.Key. */
 	private Object binding;
-	/** The list of names being typed into. */
-	private Setting.Names typing;
+	/** The setting being typed into. */
+	private Setting.Text typing;
 	private Window dragging;
 	private double dragX, dragY;
 	private Slider sliding;
 	private Window slidingIn;
+	private static final int OPEN_MS = 180, FADE_MS = 140;
+	private final long opened = System.currentTimeMillis();
+	/** How far each switch has faded in, from 0 to 1. */
+	private final Map<Module, Float> lit = new HashMap<>();
+	private long lastFrame = opened;
+	private float fadeStep = 1;
 
 	public ClickGui() { super(Component.literal("Rift")); }
 
@@ -54,6 +63,8 @@ public final class ClickGui extends Screen {
 	private final class Window {
 		final Module.Category category;
 		int x, y, scroll;
+		/** You put it where it is. */
+		boolean placed;
 		List<Row> rows = List.of();
 		Window(Module.Category category) { this.category = category; }
 		/** Rows that fit on screen below the header. */
@@ -75,7 +86,8 @@ public final class ClickGui extends Screen {
 		ModuleRow(Module m) { super(m); }
 		@Override void draw(GuiGraphics g, int left, int right, int y, boolean over) {
 			var t = Theme.get();
-			if (module.enabled) g.fill(left - PAD + 1, y, right + PAD - 1, y + ROW, t.enabled());
+			float shown = lit.merge(module, module.enabled ? 1f : 0f, (was, want) -> want > was ? Math.min(want, was + fadeStep) : Math.max(want, was - fadeStep));
+			if (shown > 0) g.fill(left - PAD + 1, y, right + PAD - 1, y + ROW, (int) ((t.enabled() >>> 24) * shown) << 24 | t.enabled() & 0xFFFFFF);
 			if (over) g.fill(left - PAD + 1, y, right + PAD - 1, y + ROW, t.hover());
 			String mark = module.alwaysOn ? OPEN.contains(module) ? "-" : "+" : Theme.highContrast() && module.enabled ? "ON" : "";
 			if (module.favorite) mark = mark.isEmpty() ? "★" : mark + " ★";
@@ -160,7 +172,7 @@ public final class ClickGui extends Screen {
 	private final class ColorRow extends SettingRow<Setting.Color> {
 		ColorRow(Module m, Setting.Color s) { super(m, s); }
 		@Override void draw(GuiGraphics g, int left, int right, int y, boolean over) {
-			label(g, left, right - 12, y, "", 0);
+			label(g, left, right - 12, y, OPEN_COLORS.contains(setting) ? setting.toJson().getAsString() : "", Theme.get().muted());
 			g.fill(right - 12, y + 2, right - 2, y + ROW - 2, Theme.get().border());
 			g.fill(right - 11, y + 3, right - 3, y + ROW - 3, setting.argb());
 		}
@@ -185,8 +197,9 @@ public final class ClickGui extends Screen {
 		@Override List<String> tip() { return List.of(setting.description, String.join(", ", setting.options)); }
 	}
 
-	private final class NamesRow extends SettingRow<Setting.Names> {
-		NamesRow(Module m, Setting.Names s) { super(m, s); }
+	private final class TextRow extends SettingRow<Setting.Text> {
+		TextRow(Module m, Setting.Text s) { super(m, s); }
+		private List<String> unknown() { return setting instanceof Setting.Names n ? n.unknown() : List.of(); }
 		@Override void draw(GuiGraphics g, int left, int right, int y, boolean over) {
 			boolean active = typing == setting;
 			int start = left + font.width(setting.name) + 8, room = right - 4 - start;
@@ -195,15 +208,15 @@ public final class ClickGui extends Screen {
 			String s = active ? setting.text() + "_" : setting.text().isBlank() ? "none" : setting.text();
 			// The end is what you are typing, so keep that in view.
 			s = active ? font.plainSubstrByWidth(s, room, true) : font.plainSubstrByWidth(s, room);
-			g.drawString(font, s, active ? start : right - 2 - font.width(s), y + 2, setting.unknown().isEmpty() || active ? Theme.get().hud() : 0xFFFF5555);
+			g.drawString(font, s, active ? start : right - 2 - font.width(s), y + 2, unknown().isEmpty() || active ? Theme.get().hud() : 0xFFFF5555);
 		}
 		@Override void change() { typing = setting; }
 		@Override List<String> tip() {
 			List<String> out = new ArrayList<>();
 			out.add(setting.description);
 			for (int i = 0; i < setting.text().length(); i += 50) out.add(setting.text().substring(i, Math.min(setting.text().length(), i + 50)));
-			if (!setting.unknown().isEmpty()) out.add("Not known: " + String.join(", ", setting.unknown()));
-			out.add(typing == setting ? "Type, then press Enter" : "Click to type. Right click clears it");
+			if (!unknown().isEmpty()) out.add("Not known: " + String.join(", ", unknown()));
+			out.add(typing == setting ? "Type, then press Enter" : "Click to type. Right click resets it");
 			return out;
 		}
 	}
@@ -275,13 +288,37 @@ public final class ClickGui extends Screen {
 	@Override
 	protected void init() {
 		windows.clear();
-		int n = Module.Category.values().length, x = (Theme.unitsWide() - n * (WIDTH + GAP) + GAP) / 2;
-		for (Module.Category c : Module.Category.values()) {
-			Window w = new Window(c);
-			int[] saved = Config.windows.get(c.title);
-			place(w, saved == null ? x : saved[0], saved == null ? Math.max(TOP, Theme.unitsHigh() / 10) : saved[1]);
-			windows.add(w);
-			x += WIDTH + GAP;
+		for (Module.Category c : Module.Category.values()) windows.add(new Window(c));
+		for (Window w : windows) {
+			int[] saved = Config.windows.get(w.category.title);
+			w.placed = saved != null;
+			if (saved != null) place(w, saved[0], saved[1]);
+		}
+		// Windows you have not moved go in a row, stepping round any you have. Those that do not fit go under the shortest, lower down if there is room.
+		int n = windows.size(), across = Math.clamp((Theme.unitsWide() + GAP) / (WIDTH + GAP), 1, n), top = Math.max(TOP, Theme.unitsHigh() / 10);
+		List<int[]> free = new ArrayList<>();
+		int left = (Theme.unitsWide() - across * (WIDTH + GAP) + GAP) / 2, lines = (n + across - 1) / across;
+		int[] bottom = new int[across];
+		Arrays.fill(bottom, top);
+		for (int i = 0; i < n; i++) {
+			int column = i;
+			if (i >= across) {
+				column = 0;
+				for (int c = 1; c < across; c++) if (bottom[c] < bottom[column]) column = c;
+			}
+			int y = i < across ? top : Math.max(bottom[column], top + i / across * (Theme.unitsHigh() - top) / lines);
+			free.add(new int[] {left + column * (WIDTH + GAP), y});
+			Module.Category category = windows.get(i).category;
+			bottom[column] = y + HEADER + (int) Modules.ALL.stream().filter(m -> m.category == category).count() * ROW + GAP;
+		}
+		List<int[]> all = List.copyOf(free);
+		free.removeIf(at -> windows.stream().anyMatch(w -> w.placed && Math.abs(w.x - at[0]) < WIDTH && Math.abs(w.y - at[1]) < Theme.unitsHigh() / 3));
+		for (int i = 0; i < n; i++) {
+			Window w = windows.get(i);
+			if (w.placed) continue;
+			int[] own = all.get(i), at = free.contains(own) || free.isEmpty() ? own : free.getFirst();
+			free.remove(at);
+			place(w, at[0], at[1]);
 		}
 		refresh();
 	}
@@ -320,7 +357,7 @@ public final class ClickGui extends Screen {
 			else if (!open) continue;
 			rows.add(switch (s) {
 				case Setting.Group g -> new GroupRow(m, g);
-				case Setting.Names n -> new NamesRow(m, n);
+				case Setting.Text n -> new TextRow(m, n);
 				case NumberSetting n -> new NumberRow(m, n);
 				case Setting.Toggle t -> new ToggleRow(m, t);
 				case Setting.Choice c -> new ChoiceRow(m, c);
@@ -335,13 +372,24 @@ public final class ClickGui extends Screen {
 		if (m.alwaysOn) return;
 		rows.add(new KeyRow(m, null));
 		rows.add(new ModeRow(m));
+		if (m.settings().stream().anyMatch(s -> s.toJson() != null)) rows.add(new ButtonRow(m, new Setting.Button("Reset settings", "Puts this module's settings back. Keeps its key", () -> {
+			m.settings().forEach(Setting::reset);
+			say(m.name + " is back to its usual settings");
+		})));
 	}
 
 	@Override
 	public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
 		refresh();
 		int mx = (int) (mouseX * Theme.toUnits()), my = (int) (mouseY * Theme.toUnits());
+		long now = System.currentTimeMillis();
+		boolean motion = Modules.INTERFACE.motion.on();
+		fadeStep = motion ? (now - lastFrame) / (float) FADE_MS : 1;
+		lastFrame = now;
+		double left = motion ? Math.clamp(1 - (now - opened) / (double) OPEN_MS, 0, 1) : 0;
 		Theme.push(g);
+		// Settles from a little above. Clicks go by where windows end up.
+		g.pose().translate(0, (float) (-14 * left * left));
 		Window top = null;
 		for (Window w : windows) if (w.contains(mx, my)) top = w;
 		Row hovered = null;
@@ -350,7 +398,7 @@ public final class ClickGui extends Screen {
 			if (r != null) hovered = r;
 		}
 		drawBar(g);
-		if (hovered != null && dragging == null && sliding == null) drawTip(g, top, hovered.tip(), my);
+		if (hovered != null && dragging == null && sliding == null && left == 0) drawTip(g, top, hovered.tip(), my);
 		Theme.pop(g);
 	}
 
@@ -367,9 +415,13 @@ public final class ClickGui extends Screen {
 		for (int i = 0; i < tip.size(); i++) g.drawString(font, tip.get(i), tx + 4, ty + 3 + i * 10, i == 0 ? Theme.get().text() : Theme.get().muted());
 	}
 
-	/** A light dim in place of the game's blur, so the world stays readable behind the windows. */
+	/** A light dim at first, so the world stays readable behind the windows. */
 	@Override
-	public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float delta) { g.fill(0, 0, width, height, 0x60000000); }
+	public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float delta) {
+		var how = Modules.INTERFACE.behind;
+		if (how.is("Blur")) g.blurBeforeThisStratum();
+		if (!how.is("Clear")) g.fill(0, 0, width, height, 0x60000000);
+	}
 
 	private Row drawWindow(GuiGraphics g, Window w, int mx, int my, boolean hot) {
 		g.nextStratum();
@@ -379,6 +431,8 @@ public final class ClickGui extends Screen {
 		Theme.panel(g, w.x, w.y, WIDTH, h, t.surface());
 		Theme.panel(g, w.x, w.y, WIDTH, HEADER, t.header());
 		g.drawString(font, w.category.title, w.x + PAD, w.y + 3, t.text());
+		long on = Modules.ALL.stream().filter(m -> m.category == w.category && m.enabled && !m.alwaysOn).count();
+		if (on > 0) g.drawString(font, on + " on", w.x + WIDTH - PAD - font.width(on + " on"), w.y + 3, 0xB0000000 | t.text() & 0xFFFFFF);
 		for (int i = 0; i < shown; i++) {
 			Row r = w.rows.get(i + w.scroll);
 			int y = w.y + HEADER + i * ROW;
@@ -400,12 +454,12 @@ public final class ClickGui extends Screen {
 		var t = Theme.get();
 		boolean told = notice != null && System.currentTimeMillis() < noticeUntil;
 		String status = told ? notice : Config.problem != null ? Config.problem : Modules.ALL.stream().filter(m -> m.isActive() && !m.alwaysOn).count() + " modules on";
-		String query = search.isEmpty() ? "Type to search" : search + "_";
-		int a = font.width("Rift"), b = font.width(status), c = Math.max(70, font.width(query));
+		String query = search.isEmpty() ? "Type to search" : search + "_", name = "Rift " + RiftClient.VERSION;
+		int a = font.width(name), b = font.width(status), c = Math.max(70, font.width(query));
 		int w = a + b + 26, x = Math.max(0, (Theme.unitsWide() - w - c - 16) / 2);
 		Theme.panel(g, x, BAR_Y, w, BAR_H, t.panel());
 		Theme.border(g, x, BAR_Y, w, BAR_H);
-		g.drawString(font, "Rift", x + 6, BAR_Y + 4, t.hud());
+		g.drawString(font, name, x + 6, BAR_Y + 4, t.hud());
 		g.drawString(font, status, x + a + 20, BAR_Y + 4, told || Config.problem == null ? t.text() : t.hud());
 		x += w + 4;
 		Theme.panel(g, x, BAR_Y, c + 12, BAR_H, t.panel());
@@ -498,7 +552,11 @@ public final class ClickGui extends Screen {
 		if (typing != null) {
 			String s = typing.text();
 			if (e.isEscape() || e.isConfirmation()) typing = null;
-			else if (e.isPaste()) typing.set(s + minecraft.keyboardHandler.getClipboard().replaceAll("[\\r\\n]+", ","));
+			else if (e.isPaste()) {
+				String joined = typing instanceof Setting.Names ? "," : " ";
+				typing.set(s + minecraft.keyboardHandler.getClipboard().replaceAll("[\\r\\n]+", joined).codePoints().filter(typing::accepts)
+					.collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append));
+			}
 			else if (e.key() == InputConstants.KEY_BACKSPACE && !s.isEmpty()) typing.set(s.substring(0, s.length() - 1));
 			return true;
 		}
@@ -521,7 +579,7 @@ public final class ClickGui extends Screen {
 	@Override
 	public boolean charTyped(CharacterEvent e) {
 		if (typing != null) {
-			if (Character.isLetterOrDigit(e.codepoint()) || " ,_:-/.".indexOf(e.codepoint()) >= 0) typing.set(typing.text() + e.codepointAsString());
+			if (typing.accepts(e.codepoint())) typing.set(typing.text() + e.codepointAsString());
 			return true;
 		}
 		boolean space = e.codepoint() == ' ' && !search.isEmpty();
