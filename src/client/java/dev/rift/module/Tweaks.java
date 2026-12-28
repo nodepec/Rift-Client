@@ -45,7 +45,7 @@ public final class Tweaks {
 	}
 
 	public static final class ItemHighlight extends Module {
-		private final Setting.Names items = names("Items", "Names with commas between, such as diamond, bread", BuiltInRegistries.ITEM);
+		private final Setting.Names items = names("Items", "Which items to highlight", BuiltInRegistries.ITEM);
 		private final Setting.Toggle same = toggle("Same as pointed at", "Marks every stack of the item under the mouse", true);
 		private final Setting.Color color = color("Colour", "Colour behind those items", 0xFFD040);
 		private final Setting.Choice style = choice("Style", "Colour the chosen items, or darken the rest", "Colour", "Darken others");
@@ -76,7 +76,7 @@ public final class Tweaks {
 			kind("Endermen", "Endermen, with their scream", "entity.enderman."), kind("Bats", "Bats", "entity.bat."), kind("Water and lava", "Flowing water and popping lava", "block.water.ambient", "block.lava."),
 			kind("Pistons", "Pistons moving", "block.piston."), kind("Minecarts", "Minecarts rolling", "entity.minecart."), kind("Anvils", "Anvils", "block.anvil."),
 			kind("Note blocks", "Note blocks", "block.note_block."), kind("Fireworks", "Firework rockets", "entity.firework_rocket."), kind("Cave sounds", "The eerie sounds of caves", "ambient.cave"));
-		private final Setting.Names more = names("Also mute", "Sound names with commas between, such as entity.cow.ambient", BuiltInRegistries.SOUND_EVENT);
+		private final Setting.Names more = names("Also mute", "Other sounds to mute, by the names the game has for them", BuiltInRegistries.SOUND_EVENT);
 		private final Setting.Toggle tell = toggle("Show names", "Shows the name of each sound above the hotbar, so you can mute it", false);
 		private int muted;
 		SoundFilter() { super("SoundFilter", Category.UTILITY, "Mutes the sounds you choose"); }

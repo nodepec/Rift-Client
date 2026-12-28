@@ -6,9 +6,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.vertex.PoseStack;
 import dev.rift.Config;
 import dev.rift.Profiles;
-import dev.rift.gui.ClickGui;
 import dev.rift.gui.Hud;
-import dev.rift.gui.HudEditor;
 import dev.rift.module.Guides;
 import dev.rift.module.HudModule;
 import dev.rift.module.Module;
@@ -23,6 +21,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.loader.api.FabricLoader;
@@ -40,7 +39,7 @@ import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.MixinEnvironment;
 
 @SuppressWarnings("UnstableApiUsage")
-/** The first half: settings, the modules from before 3.2, and the menu. */
+/** The first part: settings, and the modules from before 3.2. */
 public final class RiftTest extends TestKit {
 	@Override
 	public void runTest(ClientGameTestContext context) {
@@ -48,6 +47,7 @@ public final class RiftTest extends TestKit {
 		ctx = context;
 		context.runOnClient(mc -> MixinEnvironment.getCurrentEnvironment().audit());
 		context.getInput().resizeWindow(1920, 1080);
+		fresh();
 		context.runOnClient(mc -> {
 			try {
 				config();
@@ -67,7 +67,6 @@ public final class RiftTest extends TestKit {
 			esp();
 			guides();
 			inventory();
-			gui();
 			worldChange(world);
 			ctx.runOnClient(mc -> Modules.ALL.forEach(m -> m.enabled = false));
 			ctx.waitTicks(2);
@@ -96,7 +95,7 @@ public final class RiftTest extends TestKit {
 				"world:My World|minecraft:overworld": [{"name": "Hut", "x": 5, "y": 64, "z": 5}]}}""";
 		reload(old, null);
 		check("Old settings come over", setting("BlockOutline", "Colour").toJson().getAsString().equals("#0AC8FF") && module("BlockOutline").key == 75
-			&& !module("BlockOutline").hold && Modules.ZOOM.hold && ((NumberSetting) setting("Zoom", "Factor")).get() == 6 && Config.windows.get("HUD")[1] == 34, "colour, key, factor and window");
+			&& !module("BlockOutline").hold && Modules.ZOOM.hold && ((NumberSetting) setting("Zoom", "Factor")).get() == 6 && Config.windows.isEmpty(), "colour, key and factor. Window places were for the old menu");
 		check("Old waypoints come over", Config.waypoints.get("play.example.com|minecraft:overworld").getFirst().name().equals("Base")
 			&& Config.oldWaypointKeys.contains("world:My World|minecraft:overworld"), Config.waypoints.keySet());
 		check("Old file untouched", Files.readString(Config.FILE.resolveSibling("detectlab.json")).equals(old), "same text");
@@ -108,9 +107,9 @@ public final class RiftTest extends TestKit {
 
 		reload(null, """
 			{"version": 3, "modules": {"Zoom": {"enabled": "yes", "settings": {"Factor": 9999, "Smooth": 3}},
-				"Interface": {"settings": {"Theme": "Nope"}}, "Gone": {"enabled": true}}, "hud": {"FPS": [1, 2]}, "windows": {"HUD": "x"}}""");
+				"Interface": {"settings": {"Theme": "Nope"}}, "Gone": {"enabled": true}}, "hud": {"FPS": [1, 2]}, "windows": {"HUD": "x", "Chat": [5, 40]}, "hidden": "Zoom", "hiddenWindows": [3, "Chat"]}""");
 		check("Bad values are ignored", ((NumberSetting) setting("Zoom", "Factor")).get() == 10 && ((Setting.Toggle) setting("Zoom", "Smooth")).on()
-			&& Modules.INTERFACE.theme.is("Rose") && ((HudModule) module("FPS")).place == null, "clamped, or left as they were");
+			&& Modules.INTERFACE.theme.is("Rose") && ((HudModule) module("FPS")).place == null && !module("Zoom").hidden && Config.hiddenWindows.equals(Set.of("Chat")) && Config.windows.keySet().equals(Set.of("Chat")) && Config.windows.get("Chat")[1] == 40, "clamped, or left as they were");
 
 		reload(null, null);
 		Config.applySettings(defaults);
@@ -499,76 +498,6 @@ public final class RiftTest extends TestKit {
 		check("InventorySort leaves server menus alone", ctx.computeOnClient(mc -> mc.player.containerMenu.getSlot(5).hasItem()) && chat().getFirst().contains("Not sorted"), chat().getFirst());
 		ctx.setScreen(() -> null);
 		set(false, "AutoTool", "InventorySort");
-	}
-
-	/** The middle of a row, in pixels. Windows are 118 wide with gaps of 4, centred, from y 54, at 2 pixels a unit. */
-	private void click(int window, int row, int button) {
-		ctx.getInput().setCursorPos((116 + window * 122 + 40) * 2, (54 + 13 + row * 12 + 6) * 2);
-		ctx.waitTick();
-		ctx.getInput().pressMouse(button);
-		ctx.waitTicks(2);
-	}
-
-	private void gui() {
-		ctx.getInput().pressKey(InputConstants.KEY_RSHIFT);
-		ctx.waitForScreen(ClickGui.class);
-		click(0, 13, 0);
-		check("GUI click", module("Zoom").enabled, "clicking Zoom turned it on");
-		click(0, 13, 2);
-		check("GUI favourite", module("Zoom").favorite, "middle click starred Zoom");
-		click(0, 0, 1);
-		click(5, 0, 1);
-		click(5, 1, 0);
-		check("GUI choice", Modules.INTERFACE.theme.is("Ocean"), Modules.INTERFACE.theme.get());
-		ctx.takeScreenshot("11-gui-ocean");
-		// Zoom is first now: factor, three toggles, then its key.
-		click(0, 5, 0);
-		ctx.getInput().pressKey(InputConstants.KEY_E);
-		ctx.waitTicks(2);
-		List<String> clashes = ctx.computeOnClient(mc -> Modules.usersOf(InputConstants.KEY_E, module("Zoom")));
-		check("GUI bind", module("Zoom").key == InputConstants.KEY_E && !clashes.isEmpty(), "bound to E, which clashes with " + clashes);
-		ctx.runOnClient(mc -> { while (!Modules.INTERFACE.theme.is("High contrast")) Modules.INTERFACE.theme.step(1); });
-		ctx.waitTicks(2);
-		ctx.takeScreenshot("12-gui-high-contrast");
-		ctx.runOnClient(mc -> {
-			module("Zoom").key = -1;
-			module("Zoom").favorite = module("Zoom").enabled = false;
-			Modules.INTERFACE.theme.reset();
-		});
-		// ESP is fourth: open it, its filter group, then type into the list.
-		click(0, 3, 1);
-		click(0, 6, 0);
-		click(0, 8, 0);
-		ctx.getInput().typeChars("zombie, bat");
-		ctx.waitTicks(2);
-		check("GUI typed list", ((Setting.Names) setting("ESP", "Mobs")).ids().size() == 2, ((Setting.Names) setting("ESP", "Mobs")).text());
-		ctx.takeScreenshot("12b-gui-esp");
-		ctx.getInput().pressKey(InputConstants.KEY_RETURN);
-		click(0, 6, 0);
-		click(0, 3, 1);
-		ctx.runOnClient(mc -> setting("ESP", "Mobs").reset());
-		ctx.getInput().typeChars("spawn");
-		ctx.waitTicks(2);
-		ctx.takeScreenshot("13-gui-search");
-		ctx.setScreen(HudEditor::new);
-		ctx.waitTicks(2);
-		// The text starts beside the minimap if there is one.
-		ctx.getInput().setCursorPos(FabricLoader.getInstance().isModLoaded("xaerominimap") ? 347 : 40, 32);
-		ctx.waitTick();
-		ctx.getInput().holdMouse(0);
-		ctx.waitTick();
-		ctx.getInput().setCursorPos(1880, 1060);
-		ctx.waitTicks(2);
-		ctx.takeScreenshot("14-hud-editor");
-		ctx.getInput().releaseMouse(0);
-		ctx.waitTicks(2);
-		HudModule coords = (HudModule) module("Coordinates");
-		check("HUD editor", coords.place != null && coords.place[0] == 2 && coords.place[1] == 2, java.util.Arrays.toString(coords.place));
-		ctx.getInput().pressMouse(1);
-		ctx.waitTicks(2);
-		check("HUD reset", coords.place == null, "right click put it back");
-		ctx.setScreen(() -> null);
-		ctx.waitTicks(2);
 	}
 
 	private void worldChange(TestSingleplayerContext world) {

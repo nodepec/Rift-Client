@@ -21,7 +21,7 @@ import net.minecraft.world.phys.Vec3;
 /** Marks chosen blocks in the chunks the game has loaded. It looks through them a few at a time, round and round, nearest first. */
 public final class BlockFinder extends Module {
 	private static final int CHUNKS_PER_TICK = 4, PER_CHUNK = 256, MAX = 400, LABELS = 24, CHOOSE_TICKS = 5;
-	private final Setting.Names blocks = names("Blocks", "Names with commas between, such as spawner, beehive", BuiltInRegistries.BLOCK, "diamond_ore, deepslate_diamond_ore, ancient_debris");
+	private final Setting.Names blocks = names("Blocks", "Which blocks to find", BuiltInRegistries.BLOCK, "diamond_ore, deepslate_diamond_ore, ancient_debris");
 	private final NumberSetting range = number("Range", "How far to look, in blocks", 64, 16, 256, 16);
 	private final Setting.Choice colorBy = choice("Colour by", "One colour for each kind, or one for all", "Kind", "One colour");
 	private final Setting.Color color = color("Colour", "Used when there is one colour for all", 0x55FFFF);

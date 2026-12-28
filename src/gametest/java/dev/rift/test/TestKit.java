@@ -1,6 +1,8 @@
 package dev.rift.test;
 
+import dev.rift.Config;
 import dev.rift.gui.Hud;
+import dev.rift.module.HudModule;
 import dev.rift.module.Module;
 import dev.rift.module.Modules;
 import dev.rift.module.Setting;
@@ -15,7 +17,7 @@ import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.world.phys.Vec3;
 
-/** What both halves of the test share. */
+/** What all parts of the test share. */
 @SuppressWarnings("UnstableApiUsage")
 abstract class TestKit implements FabricClientGameTest {
 	private final List<String> failures = new ArrayList<>();
@@ -25,6 +27,21 @@ abstract class TestKit implements FabricClientGameTest {
 	protected void check(String what, boolean ok, Object detail) {
 		System.out.println("[RIFT-TEST] " + (ok ? "PASS " : "FAIL ") + what + ": " + detail);
 		if (!ok) failures.add(what + ": " + detail);
+	}
+
+	/** Everything as it first comes but switched off, whatever an earlier run left in its folder. */
+	protected void fresh() {
+		ctx.runOnClient(mc -> {
+			Modules.ALL.forEach(m -> {
+				m.enabled = m.favorite = m.hidden = false;
+				m.key = -1;
+				m.hold = m.name.matches("Zoom|FreeLook");
+				m.settings().forEach(Setting::reset);
+				if (m instanceof HudModule h) h.place = null;
+			});
+			Config.windows.clear();
+			Config.hiddenWindows.clear();
+		});
 	}
 
 	protected static Module module(String name) {
@@ -95,7 +112,7 @@ abstract class TestKit implements FabricClientGameTest {
 		ctx.runOnClient(mc -> { Setting.Choice c = setting(module, setting); while (!c.is(option)) c.step(1); });
 	}
 
-	/** Which half to run: 1 for the first set of checks, 2 for the second, or all without the property. */
+	/** Which part to run: 1, 2 or 3, or all without the property. */
 	protected static boolean skips(int part) { return !System.getProperty("rift.test.part", "" + part).equals("" + part); }
 
 	protected void finish() { if (!failures.isEmpty()) throw new AssertionError(String.join("; ", failures)); }

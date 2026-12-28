@@ -1,6 +1,5 @@
 package dev.rift.module;
 
-import dev.rift.Config;
 import dev.rift.Profiles;
 import dev.rift.gui.ClickGui;
 import dev.rift.gui.HudEditor;
@@ -17,19 +16,15 @@ public final class ClientModules {
 			size = choice("Size", "Size of the menu and HUD", "Normal", "Large", "Small");
 		public final Setting.Color custom = color("Custom colour", "Used by the Custom theme", 0x2AA7A0);
 		public final Setting.Choice behind = choice("Menu background", "What happens to the world behind the menu", "Dim", "Blur", "Clear");
-		public final Setting.Toggle motion = toggle("Menu motion", "Slides the menu in and fades switches", true),
+		public final Setting.Toggle motion = toggle("Menu motion", "Unfolds windows and lists, and fades switches", true),
 			notices = toggle("Pop-ups", "Says at the bottom right when a key switches a module", true);
 		public final Setting.Toggle hudBackground = toggle("HUD background", "Puts a dark panel behind HUD text", false),
 			debug = toggle("Debug log", "Notes in the game log when modules start and stop", false);
 		Interface() {
 			super("Interface", Category.CLIENT, "Looks of the menu and HUD");
 			alwaysOn = true;
-			button("Edit HUD", "Drag HUD parts where you want them", () -> MC.setScreen(new HudEditor()));
-			button("Reset windows", "Puts the menu windows back", () -> {
-				Config.windows.clear();
-				Config.markDirty();
-				MC.setScreen(new ClickGui());
-			});
+			button("Edit HUD", "Add, move and resize HUD parts", () -> MC.setScreen(new HudEditor()));
+			button("Reset windows", "Puts the menu windows back", ClickGui::resetWindows);
 		}
 	}
 

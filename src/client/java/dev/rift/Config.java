@@ -35,6 +35,8 @@ public final class Config {
 
 	/** Category window positions, by title. */
 	public static final Map<String, int[]> windows = new LinkedHashMap<>();
+	/** Titles of the category windows that are not shown. */
+	public static final Set<String> hiddenWindows = new HashSet<>();
 	/** By world and dimension. */
 	public static final Map<String, List<Waypoint>> waypoints = new LinkedHashMap<>();
 	/** Single-player keys from DetectLab, which used the world's display name. Each is claimed once. */
@@ -146,7 +148,16 @@ public final class Config {
 			List<String> stars = strings(from, "favorites");
 			for (Module m : Modules.ALL) m.favorite = stars.contains(m.name);
 		}
-		if (from.has("windows")) {
+		if (from.has("hidden")) {
+			List<String> names = strings(from, "hidden");
+			for (Module m : Modules.ALL) m.hidden = names.contains(m.name);
+		}
+		if (from.has("hiddenWindows")) {
+			hiddenWindows.clear();
+			hiddenWindows.addAll(strings(from, "hiddenWindows"));
+		}
+		// Before 3.3 windows were wider, so places from then would leave them out of line. Files from then say nothing of hidden modules.
+		if (from.has("windows") && from.has("hidden")) {
 			windows.clear();
 			for (var e : object(from, "windows").entrySet()) {
 				int[] v = integers(e.getValue(), 2);
@@ -159,7 +170,7 @@ public final class Config {
 
 	public static JsonObject settings() {
 		JsonObject out = new JsonObject(), modules = new JsonObject(), places = new JsonObject(), hud = new JsonObject();
-		JsonArray stars = new JsonArray();
+		JsonArray stars = new JsonArray(), hidden = new JsonArray(), hiddenTitles = new JsonArray();
 		for (Module m : Modules.ALL) {
 			JsonObject e = new JsonObject(), values = new JsonObject();
 			e.addProperty("enabled", m.savedEnabled());
@@ -172,11 +183,15 @@ public final class Config {
 			e.add("settings", values);
 			modules.add(m.name, e);
 			if (m.favorite) stars.add(m.name);
+			if (m.hidden) hidden.add(m.name);
 			if (m instanceof HudModule h && h.place != null) hud.add(m.name, GSON.toJsonTree(h.place));
 		}
+		hiddenWindows.stream().sorted().forEach(hiddenTitles::add);
 		windows.forEach((k, v) -> places.add(k, GSON.toJsonTree(v)));
 		out.add("modules", modules);
 		out.add("favorites", stars);
+		out.add("hidden", hidden);
+		out.add("hiddenWindows", hiddenTitles);
 		out.add("windows", places);
 		out.add("hud", hud);
 		return out;

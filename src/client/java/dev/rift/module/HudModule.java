@@ -6,6 +6,9 @@ import net.minecraft.client.gui.GuiGraphics;
 
 /** A module that draws on the HUD. The HUD editor can move it. */
 public abstract class HudModule extends Module {
+	/** While the HUD editor draws. Parts with nothing to show then make something up, so you can see them. */
+	public static boolean samples;
+
 	/** Anchor column and row (0 start, 1 middle, 2 end) and the offset from there. Null: where it starts out. */
 	public int[] place;
 	/** Where it starts out, in the same form. Null: stacked in its corner. */

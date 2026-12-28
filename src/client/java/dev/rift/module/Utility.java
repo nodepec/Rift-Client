@@ -63,7 +63,10 @@ public final class Utility {
 		private final Setting.Key quick = add(new Setting.Key("Save key", "Saves where you stand, as Place 1, Place 2 and so on", -1));
 		private final List<Marker> shown = new ArrayList<>();
 
-		Waypoints() { super("Waypoints", Category.UTILITY, "Shows saved places. Add them here or with /wp add <name>"); }
+		Waypoints() {
+			super("Waypoints", Category.UTILITY, "Shows saved places. Add them here or with /wp add <name>");
+			example = List.of("↑ Home 120m", "→ Village 340m");
+		}
 
 		private void saveHere() {
 			if (MC.player == null) return;

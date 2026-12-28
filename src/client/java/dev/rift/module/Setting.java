@@ -61,11 +61,14 @@ public abstract class Setting {
 		public String get() { return options.get(index); }
 		public boolean is(String option) { return get().equals(option); }
 		public void step(int by) { index = Math.floorMod(index + by, options.size()); changed(); }
+		/** One of the options. Anything else is ignored. */
+		public void set(String option) {
+			int i = options.indexOf(option);
+			if (i >= 0 && i != index) { index = i; changed(); }
+		}
 		@Override public JsonElement toJson() { return new JsonPrimitive(get()); }
 		@Override public void fromJson(JsonElement e) {
-			if (!(e instanceof JsonPrimitive p) || !p.isString()) return;
-			int i = options.indexOf(p.getAsString());
-			if (i >= 0 && i != index) { index = i; changed(); }
+			if (e instanceof JsonPrimitive p && p.isString()) set(p.getAsString());
 		}
 		@Override public void reset() { index = 0; changed(); }
 	}
@@ -82,20 +85,17 @@ public abstract class Setting {
 
 		public int argb() { return 0xFF000000 | rgb; }
 		public int argb(double opacity) { return (int) Math.round(Math.clamp(opacity, 0, 1) * 255) << 24 | rgb; }
-		/** Channel 0 is red, 1 green, 2 blue. */
-		public int channel(int i) { return rgb >> 16 - 8 * i & 255; }
-		public void setChannel(int i, int v) {
-			int shift = 16 - 8 * i;
-			rgb = rgb & ~(255 << shift) | Math.clamp(v, 0, 255) << shift;
+		public void set(int c) {
+			if ((c & 0xFFFFFF) == rgb) return;
+			rgb = c & 0xFFFFFF;
 			changed();
 		}
 		@Override public JsonElement toJson() { return new JsonPrimitive(String.format(Locale.ROOT, "#%06X", rgb)); }
 		@Override public void fromJson(JsonElement e) {
 			if (!(e instanceof JsonPrimitive p) || !p.isString() || !p.getAsString().matches("#[0-9a-fA-F]{6}")) return;
-			rgb = Integer.parseInt(p.getAsString().substring(1), 16);
-			changed();
+			set(Integer.parseInt(p.getAsString().substring(1), 16));
 		}
-		@Override public void reset() { rgb = initial; changed(); }
+		@Override public void reset() { set(initial); }
 	}
 
 	/** A GLFW key code, or -1 for none. */
@@ -157,7 +157,6 @@ public abstract class Setting {
 
 	/** Something you type. */
 	public static class Text extends Setting {
-		private static final int MAX = 300;
 		private final String initial;
 		private volatile String text;
 
@@ -167,10 +166,12 @@ public abstract class Setting {
 		}
 
 		public final String text() { return text; }
+		/** The most characters it holds. */
+		public int most() { return 300; }
 		/** The parts between commas, without blanks. */
 		public final List<String> parts() { return java.util.Arrays.stream(text.split(",")).map(String::trim).filter(p -> !p.isEmpty()).toList(); }
 		public final void set(String typed) {
-			String next = typed.length() > MAX ? typed.substring(0, MAX) : typed;
+			String next = typed.length() > most() ? typed.substring(0, most()) : typed;
 			if (next.equals(text)) return;
 			text = next;
 			read();
@@ -185,7 +186,7 @@ public abstract class Setting {
 		@Override public void reset() { set(initial); }
 	}
 
-	/** Names of things in the game, typed with commas between them. */
+	/** Names of things in the game, kept as text with commas between them. */
 	public static final class Names extends Text {
 		private final Registry<?> known;
 		private volatile Set<Identifier> ids = Set.of();
@@ -197,15 +198,29 @@ public abstract class Setting {
 			read();
 		}
 
+		@Override public int most() { return 6000; }
+		public Registry<?> known() { return known; }
 		public Set<Identifier> ids() { return ids; }
 		public boolean has(Identifier id) { return ids.contains(id); }
 		/** Parts that name nothing in the game. */
 		public List<String> unknown() { return unknown; }
+		private static Identifier read(String part) { return Identifier.tryParse(part.toLowerCase(Locale.ROOT).replace(' ', '_')); }
+		/** False if there is no room for it. */
+		public boolean add(Identifier id) {
+			if (has(id)) return true;
+			String name = id.getNamespace().equals("minecraft") ? id.getPath() : id.toString(), next = parts().isEmpty() ? name : String.join(", ", parts()) + ", " + name;
+			if (next.length() > most()) return false;
+			set(next);
+			return true;
+		}
+		public void remove(Identifier id) { set(String.join(", ", parts().stream().filter(p -> !id.equals(read(p))).toList())); }
+		/** Takes off a part that names nothing. */
+		public void remove(String part) { set(String.join(", ", parts().stream().filter(p -> !p.equals(part)).toList())); }
 		@Override void read() {
 			Set<Identifier> good = new HashSet<>();
 			List<String> bad = new ArrayList<>();
 			for (String part : parts()) {
-				Identifier id = Identifier.tryParse(part.toLowerCase(Locale.ROOT).replace(' ', '_'));
+				Identifier id = read(part);
 				if (id != null && known.containsKey(id)) good.add(id);
 				else bad.add(part);
 			}

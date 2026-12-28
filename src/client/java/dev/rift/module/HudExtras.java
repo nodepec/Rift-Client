@@ -124,6 +124,14 @@ public final class HudExtras {
 		private static final int SLOT = 18;
 		private final Setting.Toggle hideEmpty = toggle("Hide when empty", "Shows nothing while you carry nothing", true);
 		private boolean any;
+		private ItemStack[] made;
+		/** What is in a slot, or an example if there is nothing in any. */
+		private ItemStack slot(int i) {
+			if (!samples || any) return MC.player.getInventory().getItem(i + 9);
+			if (made == null) made = new ItemStack[] {new ItemStack(Items.COBBLESTONE, 64), new ItemStack(Items.OAK_LOG, 32), new ItemStack(Items.TORCH, 48), new ItemStack(Items.BREAD, 12), new ItemStack(Items.IRON_INGOT, 8),
+				new ItemStack(Items.ENDER_PEARL, 5), new ItemStack(Items.DIAMOND, 3), new ItemStack(Items.WATER_BUCKET), new ItemStack(Items.SPYGLASS)};
+			return i % 2 == 0 && i / 2 < made.length ? made[i / 2] : ItemStack.EMPTY;
+		}
 		InventoryView() {
 			super("Inventory", Category.HUD, "Shows what you carry without opening it");
 			home = new int[] {2, 2, 3, 26};
@@ -132,12 +140,12 @@ public final class HudExtras {
 			any = false;
 			for (int i = Inventory.SELECTION_SIZE; i < Inventory.INVENTORY_SIZE; i++) any |= !MC.player.getInventory().getItem(i).isEmpty();
 		}
-		@Override public int width() { return any || !hideEmpty.on() ? 9 * SLOT : 0; }
+		@Override public int width() { return any || samples || !hideEmpty.on() ? 9 * SLOT : 0; }
 		@Override public int height() { return 3 * SLOT; }
 		@Override public void draw(GuiGraphics g, int x, int y, boolean alignRight) {
 			g.fill(x, y, x + 9 * SLOT, y + 3 * SLOT, PANEL);
 			for (int i = 0; i < 27; i++) {
-				ItemStack item = MC.player.getInventory().getItem(i + 9);
+				ItemStack item = slot(i);
 				int sx = x + i % 9 * SLOT + 1, sy = y + i / 9 * SLOT + 1;
 				if (item.isEmpty()) continue;
 				g.renderItem(item, sx, sy);
@@ -149,10 +157,16 @@ public final class HudExtras {
 	public static final class ItemCounter extends HudModule {
 		private record Count(ItemStack icon, int n) {}
 		private final Setting.Toggle held = toggle("Held item", "Counts what is in your hand", true), ammo = toggle("Arrows", "Counts arrows while you hold a bow or crossbow", true);
-		private final Setting.Names items = names("Also count", "Names with commas between, such as torch, bread", BuiltInRegistries.ITEM);
+		private final Setting.Names items = names("Also count", "Items to count at all times", BuiltInRegistries.ITEM);
 		private final Setting.Choice layout = choice("Layout", "How the counts are laid out", "Down", "Across");
-		private List<Count> counts = List.of();
+		private List<Count> counts = List.of(), made;
 		private int width;
+		/** The counts, or an example if there are none. */
+		private List<Count> listed() {
+			if (!samples || !counts.isEmpty()) return counts;
+			if (made == null) made = List.of(new Count(new ItemStack(Items.TORCH), 48), new Count(new ItemStack(Items.ARROW), 128), new Count(new ItemStack(Items.BREAD), 12));
+			return made;
+		}
 		ItemCounter() { super("ItemCounter", Category.HUD, "Counts items across your whole inventory"); }
 		private void count(List<Count> out, ItemStack icon) {
 			if (icon.isEmpty() || out.stream().anyMatch(c -> c.icon.is(icon.getItem()))) return;
@@ -172,14 +186,19 @@ public final class HudExtras {
 			if (ammo.on() && (hand.is(Items.BOW) || hand.is(Items.CROSSBOW))) count(out, Items.ARROW.getDefaultInstance());
 			items.ids().stream().sorted().forEach(id -> BuiltInRegistries.ITEM.getOptional(id).map(Item::getDefaultInstance).ifPresent(i -> count(out, i)));
 			counts = out;
-			width = 0;
-			for (Count c : out) width = layout.is("Down") ? Math.max(width, wide(c)) : width + wide(c) + 4;
+			width = width(out);
+		}
+		private int width(List<Count> of) {
+			int width = 0;
+			for (Count c : of) width = layout.is("Down") ? Math.max(width, wide(c)) : width + wide(c) + 4;
+			return width;
 		}
 		private static int wide(Count c) { return 19 + MC.font.width("" + c.n); }
-		@Override public int width() { return counts.isEmpty() ? 0 : width; }
-		@Override public int height() { return layout.is("Down") ? counts.size() * 17 : 17; }
+		@Override public int width() { return samples ? width(listed()) : counts.isEmpty() ? 0 : width; }
+		@Override public int height() { return layout.is("Down") ? listed().size() * 17 : 17; }
 		@Override public void draw(GuiGraphics g, int x, int y, boolean alignRight) {
-			for (Count c : counts) {
+			int width = width();
+			for (Count c : listed()) {
 				int at = alignRight && layout.is("Down") ? x + width - wide(c) : x;
 				g.renderItem(c.icon, at, y);
 				g.drawString(MC.font, "" + c.n, at + 19, y + 4, c.n == 0 ? Theme.get().muted() : Theme.get().text());
@@ -228,6 +247,7 @@ public final class HudExtras {
 		private boolean dead;
 		private ClientPacketListener counting;
 		Session() { super("Session", "Shows how long you have played, and how far you went"); }
+		@Override protected List<String> sample() { return List.of("Played 24:10", "Travelled 850 m"); }
 		/** Every tick, so the time is right when this is switched on later. */
 		static void watch() {
 			if (MC.getConnection() == on) return;
@@ -253,7 +273,10 @@ public final class HudExtras {
 	}
 
 	public static final class Flight extends HudModules.Text {
-		Flight() { super("Flight", "Shows speed, height and elytra wear while you glide"); }
+		Flight() {
+			super("Flight", "Shows speed, height and elytra wear while you glide");
+			example = List.of("Gliding 31 blocks/s", "Height 142, falling 3.2", "Pitch -6°", "Elytra 6:40 left");
+		}
 		@Override protected void build(LocalPlayer p, List<String> out) {
 			if (!p.isFallFlying()) return;
 			Vec3 v = p.position().subtract(p.xo, p.yo, p.zo);
@@ -284,7 +307,7 @@ public final class HudExtras {
 	public static final class CustomText extends HudModules.Text {
 		private static final Pattern PART = Pattern.compile("\\{([a-z]+)}");
 		private final Setting.Text text = text("Text", "Can hold {name} {fps} {ping} {tps} {x} {y} {z} {biome} {day} {time} {held}. Use | for a new line", "Hello {name}");
-		CustomText() { super("CustomText", "Shows a line you write yourself"); }
+		CustomText() { super("CustomText", "Shows a line you write yourself"); example = List.of("Your text"); }
 		@Override protected void build(LocalPlayer p, List<String> out) {
 			for (String line : text.text().split("\\|")) {
 				String s = PART.matcher(line).replaceAll(m -> Matcher.quoteReplacement(value(m.group(1), p)));

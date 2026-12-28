@@ -197,7 +197,7 @@ public final class Visual {
 			ore("Diamond", s -> s.is(BlockTags.DIAMOND_ORES)), ore("Emerald", s -> s.is(BlockTags.EMERALD_ORES)),
 			ore("Quartz", s -> s.is(Blocks.NETHER_QUARTZ_ORE)), ore("Ancient debris", s -> s.is(Blocks.ANCIENT_DEBRIS))};
 		private final Setting.Toggle lava = toggle("Lava", "Shows lava", true), water = toggle("Water", "Shows water", true);
-		private final Setting.Names more = names("Also show", "Names with commas between, such as spawner, obsidian", BuiltInRegistries.BLOCK);
+		private final Setting.Names more = names("Also show", "Other blocks to show", BuiltInRegistries.BLOCK);
 		private volatile Set<Block> extra = Set.of();
 		/** So a dragged list of changes rebuilds the world once. */
 		private boolean stale;

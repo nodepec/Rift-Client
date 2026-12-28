@@ -3,6 +3,7 @@ package dev.rift;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
+import dev.rift.gui.ClickGui;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -22,6 +23,8 @@ public final class Profiles {
 	private static JsonObject previous;
 
 	private Profiles() {}
+
+	public static Path folder() { return DIR; }
 
 	public static List<String> names() {
 		if (names != null) return names;
@@ -103,8 +106,7 @@ public final class Profiles {
 		if (previous == null) return "There is nothing to undo";
 		JsonObject back = previous;
 		previous = snapshot();
-		Config.applySettings(back);
-		Config.markDirty();
+		apply(back);
 		return "Went back to the settings from before";
 	}
 
@@ -119,8 +121,14 @@ public final class Profiles {
 		}
 		if (o == null || !o.has("modules") || Config.integer(o, "riftProfile", 0) != 1) return "That is not a Rift profile";
 		previous = snapshot();
-		Config.applySettings(o);
-		Config.markDirty();
+		apply(o);
 		return null;
+	}
+
+	private static void apply(JsonObject settings) {
+		Config.applySettings(settings);
+		Config.markDirty();
+		// Profiles know where the windows go, and you may be looking at them.
+		ClickGui.rearrange();
 	}
 }

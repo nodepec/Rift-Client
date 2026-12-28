@@ -75,6 +75,8 @@ Every part can be moved and resized.
 
 Interface sets the look of the menu and HUD. Profiles saves and shares sets of settings.
 
+The bar at the top of the menu holds the same things and more, such as hiding modules you never use. The HUD editor shows a picture of every HUD part before you add it. See the [README](README.md#use).
+
 ## The 200-feature list
 
 In Rift: 81-85, 88, 89, 97, 98, 101-105, 107, 109-115, 118-120, 128, 131, 139, 178, 181-184, 187, 188, 192 and 194. Some cover only part of the idea:

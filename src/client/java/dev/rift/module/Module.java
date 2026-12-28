@@ -24,6 +24,8 @@ public abstract class Module {
 	public boolean alwaysOn;
 	/** Shown first in its window. */
 	public boolean favorite;
+	/** Left out of the menu. It still works. */
+	public boolean hidden;
 	/** GLFW key code, or -1. */
 	public int key = -1;
 	/** On only while the key is held, rather than toggled by it. */

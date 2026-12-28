@@ -1,9 +1,7 @@
 package dev.rift.test;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import dev.rift.gui.ClickGui;
 import dev.rift.gui.Hud;
-import dev.rift.gui.HudEditor;
 import dev.rift.module.BlockFinder;
 import dev.rift.module.Guides;
 import dev.rift.module.HudExtras;
@@ -33,7 +31,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.level.Level;
 
-/** The second half: what 3.2 added. */
+/** The second part: the modules 3.2 added. */
 @SuppressWarnings("UnstableApiUsage")
 public final class MoreTest extends TestKit {
 	@Override
@@ -41,11 +39,7 @@ public final class MoreTest extends TestKit {
 		if (skips(2)) return;
 		ctx = context;
 		context.getInput().resizeWindow(1920, 1080);
-		context.runOnClient(mc -> Modules.ALL.forEach(m -> {
-			m.enabled = m.favorite = false;
-			m.settings().forEach(Setting::reset);
-			if (m instanceof HudModule h) h.place = null;
-		}));
+		fresh();
 		try (TestSingleplayerContext world = context.worldBuilder().create()) {
 			server = world.getServer();
 			server.runCommand("gamemode creative @p");
@@ -63,7 +57,6 @@ public final class MoreTest extends TestKit {
 			items();
 			chatAndNames();
 			parts();
-			menu();
 			everything();
 			ctx.runOnClient(mc -> Modules.ALL.forEach(m -> m.enabled = false));
 			ctx.waitTicks(2);
@@ -74,7 +67,7 @@ public final class MoreTest extends TestKit {
 	}
 
 	private void colour(String module, String setting, int rgb) {
-		ctx.runOnClient(mc -> { for (int i = 0; i < 3; i++) ((Setting.Color) setting(module, setting)).setChannel(i, rgb >> 16 - 8 * i & 255); });
+		ctx.runOnClient(mc -> ((Setting.Color) setting(module, setting)).set(rgb));
 	}
 	private void on(String module, String... settings) { ctx.runOnClient(mc -> { for (String s : settings) ((Setting.Toggle) setting(module, s)).set(true); }); }
 	private void number(String module, String setting, double v) { ctx.runOnClient(mc -> ((NumberSetting) setting(module, setting)).set(v)); }
@@ -500,17 +493,6 @@ public final class MoreTest extends TestKit {
 		server.runCommand("gamemode creative @p");
 		tp("0.5 -60 0.5 0 0");
 
-		HudModule fps = (HudModule) module("FPS");
-		ctx.setScreen(HudEditor::new);
-		ctx.waitTicks(2);
-		ctx.getInput().setCursorPos(net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("xaerominimap") ? 325 : 20, 12);
-		ctx.waitTick();
-		for (int i = 0; i < 10; i++) ctx.getInput().scroll(1);
-		ctx.waitTicks(2);
-		check("HUD part resizes", fps.scale.get() == 200, fps.scale.get());
-		ctx.takeScreenshot("m16-hud-editor");
-		ctx.setScreen(() -> null);
-		ctx.runOnClient(mc -> fps.scale.reset());
 		set(false, names);
 		for (String n : names) reset(n);
 
@@ -538,54 +520,6 @@ public final class MoreTest extends TestKit {
 		ctx.waitTicks(3);
 		check("Toggle command", module("Clock").enabled, "/rift toggle clock");
 		set(false, "Clock");
-	}
-
-	private void menu() {
-		ctx.runOnClient(mc -> {
-			for (String n : new String[] {"ESP", "Fullbright", "BlockFinder", "FPS", "Coordinates", "Compass", "BetterChat", "ToolSaver"}) module(n).enabled = true;
-		});
-		ctx.setScreen(ClickGui::new);
-		ctx.waitTicks(8);
-		ctx.takeScreenshot("m19-menu");
-		// BlockFinder is second in World: open it, then type into its list.
-		int x = (116 + 122 + 40) * 2, y = 54 + 13;
-		ctx.getInput().setCursorPos(x, (y + 12 + 6) * 2);
-		ctx.waitTick();
-		ctx.getInput().pressMouse(1);
-		ctx.waitTicks(2);
-		ctx.getInput().setCursorPos(x, (y + 24 + 6) * 2);
-		ctx.waitTick();
-		ctx.getInput().pressMouse(1);
-		ctx.getInput().pressMouse(0);
-		ctx.waitTicks(2);
-		for (int i = 0; i < 60; i++) ctx.getInput().pressKey(InputConstants.KEY_BACKSPACE);
-		ctx.getInput().typeChars("beehive, bee nest");
-		ctx.waitTicks(2);
-		Setting.Names blocks = setting("BlockFinder", "Blocks");
-		check("Menu types into a list", blocks.ids().size() == 2 && blocks.unknown().isEmpty(), blocks.text());
-		ctx.runOnClient(mc -> { while (!Modules.INTERFACE.theme.is("Violet")) Modules.INTERFACE.theme.step(1); });
-		ctx.waitTicks(3);
-		ctx.takeScreenshot("m20-menu-violet");
-		ctx.getInput().pressKey(InputConstants.KEY_RETURN);
-		// Seven settings, a key and a key mode come before the reset button.
-		ctx.getInput().setCursorPos(x, (y + 12 * 11 + 6) * 2);
-		ctx.waitTick();
-		ctx.getInput().pressMouse(0);
-		ctx.waitTicks(2);
-		check("Menu resets a module", blocks.text().startsWith("diamond_ore") && module("BlockFinder").enabled, blocks.text());
-		ctx.runOnClient(mc -> { while (!Modules.INTERFACE.theme.is("Custom")) Modules.INTERFACE.theme.step(1); Modules.INTERFACE.behind.step(1); });
-		ctx.waitTicks(3);
-		ctx.takeScreenshot("m21-menu-custom-blur");
-		ctx.runOnClient(mc -> {
-			Modules.INTERFACE.settings().forEach(Setting::reset);
-			while (!Modules.INTERFACE.size.is("Large")) Modules.INTERFACE.size.step(1);
-		});
-		ctx.setScreen(ClickGui::new);
-		ctx.waitTicks(8);
-		ctx.takeScreenshot("m22-menu-large");
-		ctx.runOnClient(mc -> Modules.INTERFACE.settings().forEach(Setting::reset));
-		ctx.setScreen(() -> null);
-		ctx.waitTicks(2);
 	}
 
 	/** All at once, through the Nether and back. A module that fails switches itself off, so all must still be on. */

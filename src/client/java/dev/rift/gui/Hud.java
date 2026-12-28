@@ -96,6 +96,7 @@ public final class Hud {
 
 	public static void render(GuiGraphics g, DeltaTracker delta) {
 		if (!showing()) return;
+		ClickGui.drawLeaving(g);
 		Theme.push(g);
 		for (Box b : layout(false)) draw(g, b);
 		drawNotices(g);

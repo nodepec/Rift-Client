@@ -60,7 +60,7 @@ public final class Esp extends Module {
 
 	{ group("Mob filter", "Mark only some kinds of mob"); }
 	private final Setting.Choice filter = choice("Filter", "Which mobs to mark, going by the list below", "All", "Only listed", "Not listed");
-	private final Setting.Names list = names("Mobs", "Names with commas between, such as zombie, creeper", BuiltInRegistries.ENTITY_TYPE);
+	private final Setting.Names list = names("Mobs", "Which mobs the filter is about", BuiltInRegistries.ENTITY_TYPE);
 
 	{ group("Look", "How marks are drawn"); }
 	private final Setting.Choice style = choice("Style", "Outline follows the shape. Storage uses a box instead", "Outline", "Box", "Corners", "Flat"),
