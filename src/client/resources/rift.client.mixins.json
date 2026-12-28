@@ -9,7 +9,6 @@
 		"CameraMixin",
 		"ChatComponentMixin",
 		"ClientPacketListenerMixin",
-		"DebugRendererMixin",
 		"EntityMixin",
 		"GameRendererMixin",
 		"GuiMixin",
@@ -19,12 +18,20 @@
 		"KeyboardInputMixin",
 		"LevelMixin",
 		"LevelRendererMixin",
+		"LightTextureAccess",
 		"LightTextureMixin",
 		"MinecraftMixin",
 		"MouseHandlerMixin",
 		"ParticleEngineMixin",
 		"ScreenEffectRendererMixin",
-		"WeatherEffectRendererMixin"
+		"SectionCompilerMixin",
+		"ToastManagerMixin",
+		"WeatherEffectRendererMixin",
+		"sodium.BlockContextMixin",
+		"sodium.BlockRendererMixin",
+		"sodium.FluidRendererMixin"
 	],
-	"injectors": { "defaultRequire": 1 }
+	"injectors": {
+		"defaultRequire": 1
+	}
 }

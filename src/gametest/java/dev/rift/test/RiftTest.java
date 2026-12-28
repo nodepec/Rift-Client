@@ -3,9 +3,9 @@ package dev.rift.test;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.vertex.PoseStack;
 import dev.rift.Config;
 import dev.rift.Profiles;
-import dev.rift.ServerGuard;
 import dev.rift.gui.ClickGui;
 import dev.rift.gui.Hud;
 import dev.rift.gui.HudEditor;
@@ -16,22 +16,26 @@ import dev.rift.module.Modules;
 import dev.rift.module.NumberSetting;
 import dev.rift.module.Setting;
 import dev.rift.module.Utility;
+import dev.rift.module.Worlds;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.GuiMessage;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.components.ChatComponent;
+import net.minecraft.client.gui.components.debug.DebugScreenEntries;
+import net.minecraft.client.gui.components.debug.DebugScreenEntryStatus;
 import net.minecraft.client.gui.screens.inventory.ContainerScreen;
-import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.Item;
@@ -108,7 +112,6 @@ public final class RiftTest implements FabricClientGameTest {
 				throw new UncheckedIOException(e);
 			}
 		});
-		guard();
 		try (TestSingleplayerContext world = context.worldBuilder().create()) {
 			server = world.getServer();
 			server.runCommand("gamemode survival @p");
@@ -117,6 +120,7 @@ public final class RiftTest implements FabricClientGameTest {
 			hud();
 			keys();
 			visuals(world);
+			esp();
 			guides();
 			inventory();
 			gui();
@@ -148,8 +152,7 @@ public final class RiftTest implements FabricClientGameTest {
 				"world:My World|minecraft:overworld": [{"name": "Hut", "x": 5, "y": 64, "z": 5}]}}""";
 		reload(old, null);
 		check("Old settings come over", setting("BlockOutline", "Colour").toJson().getAsString().equals("#0AC8FF") && module("BlockOutline").key == 75
-			&& !module("BlockOutline").hold && Modules.ZOOM.hold && ((NumberSetting) setting("Zoom", "Factor")).get() == 6 && Config.windows.get("HUD")[1] == 34
-			&& Config.allowedServers.equals(List.of("Test.Example.com")), "colour, key, factor, window and server list");
+			&& !module("BlockOutline").hold && Modules.ZOOM.hold && ((NumberSetting) setting("Zoom", "Factor")).get() == 6 && Config.windows.get("HUD")[1] == 34, "colour, key, factor and window");
 		check("Old waypoints come over", Config.waypoints.get("play.example.com|minecraft:overworld").getFirst().name().equals("Base")
 			&& Config.oldWaypointKeys.contains("world:My World|minecraft:overworld"), Config.waypoints.keySet());
 		check("Old file untouched", Files.readString(Config.FILE.resolveSibling("detectlab.json")).equals(old), "same text");
@@ -169,9 +172,9 @@ public final class RiftTest implements FabricClientGameTest {
 		Config.applySettings(defaults);
 		Config.waypoints.clear();
 		Config.oldWaypointKeys.clear();
-		Config.allowedServers = List.of();
 		Config.save();
 		JsonObject saved = JsonParser.parseString(Files.readString(Config.FILE)).getAsJsonObject();
+		check("Server names", Worlds.server("Play.Example.COM:25565").equals("play.example.com") && Worlds.server("a.b:25570").equals("a.b:25570"), "one spelling each");
 		check("Saved file reads back", saved.getAsJsonObject("modules").equals(defaults.getAsJsonObject("modules")), "same modules");
 	}
 
@@ -187,27 +190,10 @@ public final class RiftTest implements FabricClientGameTest {
 		check("Profile names stay in the folder", Profiles.save("../evil").startsWith("Profile names") && Profiles.delete("..\\rift").startsWith("No profile"), "refused");
 		check("Profile rejects other text", Profiles.importText("hello").startsWith("That is not") && Profiles.importText("{\"modules\":{}}").startsWith("That is not"), "refused");
 		JsonObject shared = JsonParser.parseString(Profiles.export()).getAsJsonObject();
-		check("Profile keeps places private", !shared.has("allowedServers") && !shared.has("waypoints") && !Profiles.export().contains("Centre"), "no servers, waypoints or build centre");
-		shared.add("allowedServers", JsonParser.parseString("[\"evil.example.com\"]"));
-		Profiles.importText(shared.toString());
-		Config.save();
-		check("Profile cannot unlock servers", Config.allowedServers.isEmpty(), Config.allowedServers);
+		check("Profile keeps places private", !shared.has("waypoints") && !Profiles.export().contains("Centre"), "no waypoints or build centre");
 		Profiles.delete("Test one");
 		check("Profile delete", Profiles.names().isEmpty(), "gone");
 		factor.reset();
-	}
-
-	private void guard() {
-		List<String> locked = Modules.ALL.stream().filter(m -> m.restricted).map(m -> m.name).toList();
-		check("Restricted set", locked.equals(List.of("ESP", "Freecam", "XRay", "AutoRespawn", "AutoTool", "InventorySort")), locked);
-		Config.allowedServers = List.of("Listed.example.com");
-		String[] hosts = {"play.example.com", "localhost:25565", "listed.example.com:25570", "notlisted.example.com"};
-		boolean[] want = {false, true, true, false};
-		for (int i = 0; i < hosts.length; i++) {
-			boolean got = ServerGuard.allows(new ServerData("t", hosts[i], ServerData.Type.OTHER));
-			check("Guard " + hosts[i], got == want[i], got ? "allowed" : "blocked");
-		}
-		Config.allowedServers = List.of();
 	}
 
 	private void hud() {
@@ -237,7 +223,17 @@ public final class RiftTest implements FabricClientGameTest {
 		check("Shulker preview", ctx.computeOnClient(mc -> mc.player.getInventory().getItem(2).getTooltipImage().isPresent()), "has a picture");
 		ctx.runOnClient(mc -> { for (int i = 0; i < 3; i++) mc.gui.getChat().addMessage(Component.literal("same again")); });
 		check("Chat stacks and shows the time", chat().getFirst().matches("\\[\\d\\d:\\d\\d] same again \\(x3\\)") && !chat().get(1).contains("same again"), chat().getFirst());
+		// Hitboxes left on count as the game's debug screen, which used to hide the HUD.
+		ctx.runOnClient(mc -> mc.debugEntries.setStatus(DebugScreenEntries.ENTITY_HITBOXES, DebugScreenEntryStatus.ALWAYS_ON));
+		ctx.waitTicks(3);
+		check("HUD shows with hitboxes always on", ctx.computeOnClient(mc -> mc.getDebugOverlay().showDebugScreen() && Hud.showing()), "the game says debug screen, the HUD stays");
 		photo("0-hud");
+		ctx.runOnClient(mc -> mc.debugEntries.setOverlayVisible(true));
+		check("HUD hides behind F3", !ctx.computeOnClient(mc -> Hud.showing()), "hidden");
+		ctx.runOnClient(mc -> {
+			mc.debugEntries.setOverlayVisible(false);
+			mc.debugEntries.setStatus(DebugScreenEntries.ENTITY_HITBOXES, DebugScreenEntryStatus.NEVER);
+		});
 		ctx.getInput().pressKey(o -> o.keyInventory);
 		ctx.waitTicks(3);
 		ctx.getInput().setCursorPos(816, 808);
@@ -256,10 +252,10 @@ public final class RiftTest implements FabricClientGameTest {
 
 	private void keys() {
 		ctx.runOnClient(mc -> {
-			module("Zoom").key = InputConstants.KEY_C;
-			module("Clock").key = InputConstants.KEY_K;
+			module("Zoom").key = InputConstants.KEY_F9; // not used by any mod this is tested with
+			module("Clock").key = InputConstants.KEY_F10;
 		});
-		ctx.getInput().holdKey(InputConstants.KEY_C);
+		ctx.getInput().holdKey(InputConstants.KEY_F9);
 		ctx.waitTicks(3);
 		boolean on = Modules.ZOOM.isActive(), chosen = Modules.ZOOM.savedEnabled();
 		ctx.waitTicks(20);
@@ -267,13 +263,13 @@ public final class RiftTest implements FabricClientGameTest {
 		ctx.getInput().scroll(3);
 		ctx.waitTicks(20);
 		float nearer = Modules.ZOOM.apply(70);
-		ctx.getInput().releaseKey(InputConstants.KEY_C);
+		ctx.getInput().releaseKey(InputConstants.KEY_F9);
 		ctx.waitTicks(20);
 		check("Hold key", on && !chosen && !Modules.ZOOM.isActive(), "on while held, and not saved as on");
 		check("Zoom eases and scrolls", Math.abs(near - 17.5) < 0.5 && nearer < near - 0.5 && Math.abs(Modules.ZOOM.apply(70) - 70) < 0.5, near + " then " + nearer);
-		ctx.getInput().pressKey(InputConstants.KEY_K);
+		ctx.getInput().pressKey(InputConstants.KEY_F10);
 		boolean first = module("Clock").enabled;
-		ctx.getInput().pressKey(InputConstants.KEY_K);
+		ctx.getInput().pressKey(InputConstants.KEY_F10);
 		check("Toggle key", first && !module("Clock").enabled, "on, then off");
 		ctx.runOnClient(mc -> module("Zoom").key = module("Clock").key = -1);
 		Module m = module("NoWeather");
@@ -294,29 +290,29 @@ public final class RiftTest implements FabricClientGameTest {
 		tp("0.5 -60 0.5 0 0");
 		world.getClientWorld().waitForChunksRender();
 		ctx.waitTicks(40);
+		double dark = brightness();
+		set(true, "Fullbright");
+		double lit = brightness();
+		set(false, "Fullbright");
+		double again = brightness();
+		check("Fullbright at once", lit > dark * 1.5 && again < lit / 1.5, String.format("%.0f, on %.0f, off %.0f", dark, lit, again));
 		set(true, "Fullbright", "ESP", "NoWeather", "XRay");
 		ctx.runOnClient(mc -> ((Setting.Toggle) setting("XRay", "Gold")).set(false));
 		ctx.waitTicks(3);
 		world.getClientWorld().waitForChunksRender();
-		ctx.takeScreenshot("1-xray-esp-no-gold");
+		ctx.waitTicks(40); // new chunks fade in
+		photo("1-xray-esp-no-gold");
+		double ore = brightness(0.57, 0.41, 0.6, 0.46);
+		check("XRay ores are bright", ore > 60, String.format("%.0f", ore));
+		check("XRay is used by the renderer", Modules.XRAY.asked(), "it asked what to hide");
 		ctx.runOnClient(mc -> ((Setting.Toggle) setting("XRay", "Gold")).reset());
+		server.runCommand("weather clear");
 		set(false, "XRay");
 		world.getClientWorld().waitForChunksRender();
 		server.runCommand("setblock 0 -60 2 minecraft:stone");
 		tp("0.5 -60 0 0 25");
 		Vec3 body = pos();
 		set(true, "Freecam");
-		boolean ran = Modules.FREECAM.isActive();
-		ctx.runOnClient(mc -> {
-			try {
-				var update = Module.class.getDeclaredMethod("update", boolean.class);
-				update.setAccessible(true);
-				update.invoke(Modules.FREECAM, false);
-				check("Locked modules stay off", ran && Modules.FREECAM.enabled && !Modules.FREECAM.isActive(), "Freecam switched on, but not running where it is not allowed");
-			} catch (ReflectiveOperationException e) {
-				throw new AssertionError(e);
-			}
-		});
 		ctx.waitTicks(2);
 		ctx.getInput().holdKeyFor(o -> o.keyDown, 12);
 		ctx.getInput().holdKeyFor(o -> o.keyJump, 6);
@@ -324,7 +320,15 @@ public final class RiftTest implements FabricClientGameTest {
 		ctx.waitTicks(3);
 		check("Freecam", pos().distanceTo(body) < 0.01 && camera().distanceTo(body) > 5, "camera moved " + (int) camera().distanceTo(body) + " blocks, body still");
 		check("Freecam blocks clicks", !server.computeOnServer(s -> s.overworld().getBlockState(new BlockPos(0, -60, 2)).isAir()), "the block in front of the body is still there");
-		ctx.takeScreenshot("2-freecam");
+		photo("2-freecam");
+		double speed = ((NumberSetting) setting("Freecam", "Speed")).get();
+		ctx.getInput().scroll(1);
+		ctx.waitTicks(2);
+		check("Freecam scroll", ((NumberSetting) setting("Freecam", "Speed")).get() > speed, "faster");
+		ctx.runOnClient(mc -> setting("Freecam", "Speed").reset());
+		tp("40.5 -60 0 0 25");
+		check("Freecam stops after a teleport", !Modules.FREECAM.isActive(), "back in the body");
+		tp("0.5 -60 0 0 25");
 		set(false, "Freecam", "Fullbright", "ESP");
 		ctx.getInput().holdKeyFor(o -> o.keyAttack, 4);
 		ctx.waitTicks(3);
@@ -349,8 +353,7 @@ public final class RiftTest implements FabricClientGameTest {
 		ctx.runOnClient(mc -> ((NumberSetting) setting("BlockOutline", "Fill")).set(40));
 		set(true, "TimeChanger", "BlockOutline", "HandView", "NoFireOverlay", "NoHurtCam");
 		server.runCommand("gamemode survival @p");
-		server.runCommand("weather clear"); // rain would put the fire out
-		ctx.waitTicks(120);
+		ctx.waitFor(mc -> mc.level.getRainLevel(1) == 0); // rain would put the fire out
 		server.runCommand("item replace entity @p weapon.mainhand with minecraft:iron_pickaxe");
 		server.runCommand("effect give @p minecraft:fire_resistance 30");
 		tp("0.5 -60 0 0 25");
@@ -358,6 +361,17 @@ public final class RiftTest implements FabricClientGameTest {
 		ctx.waitTicks(10);
 		check("TimeChanger", ctx.computeOnClient(mc -> mc.level.getDayTime()) == 6000
 			&& server.computeOnServer(s -> s.overworld().getDayTime()) != 6000, "client noon, server unchanged");
+		boolean[] still = new boolean[2];
+		set(false, "NoHurtCam");
+		server.runCommand("effect clear @p");
+		server.runCommand("damage @p 1");
+		ctx.waitTicks(2);
+		still[0] = hurtTilt();
+		ctx.runOnClient(mc -> module("NoHurtCam").enabled = true);
+		ctx.waitTick();
+		still[1] = hurtTilt();
+		check("NoHurtCam", still[0] && !still[1], "the view tilts without it, and not with it");
+		server.runCommand("effect give @p minecraft:fire_resistance 30");
 		check("Player burning", ctx.computeOnClient(mc -> mc.player.isOnFire()), "so the hidden overlay is a real test");
 		photo("5-time-outline-hand-nofire");
 		set(false, "NoFireOverlay", "HandView", "BlockOutline", "CameraDistance", "NoRender", "NoHurtCam");
@@ -366,6 +380,105 @@ public final class RiftTest implements FabricClientGameTest {
 		ctx.runOnClient(mc -> module("CleanScreenshot").toggle());
 		ctx.waitTicks(20);
 		check("CleanScreenshot", !module("CleanScreenshot").enabled && !ctx.computeOnClient(mc -> mc.options.hideGui) && shots() == before + 1, "one picture, HUD back");
+	}
+
+	private boolean hurtTilt() {
+		return ctx.computeOnClient(mc -> {
+			try {
+				var bob = net.minecraft.client.renderer.GameRenderer.class.getDeclaredMethod("bobHurt", PoseStack.class, float.class);
+				bob.setAccessible(true);
+				PoseStack pose = new PoseStack();
+				bob.invoke(mc.gameRenderer, pose, 0.5f);
+				return !pose.last().pose().equals(new org.joml.Matrix4f(), 1e-5f);
+			} catch (ReflectiveOperationException e) {
+				throw new AssertionError(e);
+			}
+		});
+	}
+
+	/** Of the middle of the screen, from 0 to 255. */
+	private double brightness() { return brightness(0.4, 0.4, 0.6, 0.6); }
+
+	/** Average from 0 to 255 of part of the screen, given as fractions of its size. */
+	private double brightness(double left, double top, double right, double bottom) {
+		ctx.waitTicks(4);
+		AtomicReference<Double> out = new AtomicReference<>();
+		ctx.runOnClient(mc -> Screenshot.takeScreenshot(mc.getMainRenderTarget(), image -> {
+			long sum = 0;
+			int n = 0;
+			for (int x = (int) (image.getWidth() * left); x < image.getWidth() * right; x += 4) for (int y = (int) (image.getHeight() * top); y < image.getHeight() * bottom; y += 4, n++) {
+				int c = image.getPixel(x, y);
+				sum += (c >> 16 & 255) + (c >> 8 & 255) + (c & 255);
+			}
+			out.set(sum / 3.0 / n);
+			image.close();
+		}));
+		ctx.waitFor(mc -> out.get() != null);
+		return out.get();
+	}
+
+	private List<String> marked() {
+		ctx.waitTicks(12);
+		return ctx.computeOnClient(mc -> Modules.ESP.marked());
+	}
+
+	private void choose(String module, String setting, String option) {
+		ctx.runOnClient(mc -> { Setting.Choice c = setting(module, setting); while (!c.is(option)) c.step(1); });
+	}
+
+	private void esp() {
+		server.runCommand("gamemode creative @p");
+		server.runCommand("difficulty easy");
+		server.runCommand("time set midnight");
+		tp("-99.5 -60 0.5 0 0");
+		server.runCommand("fill -104 -60 6 -101 -57 6 minecraft:stone");
+		server.runCommand("summon minecraft:cow -102 -60 9 {NoAI:1b}");
+		server.runCommand("summon minecraft:zombie -98 -60 6 {NoAI:1b,PersistenceRequired:1b,Health:8f}");
+		server.runCommand("summon minecraft:wolf -96 -60 5 {NoAI:1b}");
+		server.runCommand("summon minecraft:pig -97 -60 5 {NoAI:1b,active_effects:[{id:\"minecraft:invisibility\",duration:-1,show_particles:0b}]}");
+		server.runCommand("summon minecraft:item -99.5 -60 4 {PickupDelay:32767,Item:{id:\"minecraft:diamond\",count:5}}");
+		server.runCommand("setblock -106 -60 8 minecraft:chest[type=left,facing=north]");
+		server.runCommand("setblock -105 -60 8 minecraft:chest[type=right,facing=north]");
+		server.runCommand("setblock -94 -60 8 minecraft:ender_chest");
+		set(true, "ESP", "Fullbright");
+		List<String> now = marked();
+		check("ESP marks creatures", now.containsAll(List.of("Zombie", "Cow", "Wolf")) && !now.contains("Pig") && !now.contains("Chest") && !now.contains("Diamond x5"), now);
+		photo("e1-outline");
+		ctx.runOnClient(mc -> { for (String n : new String[] {"Items", "Chests", "Ender chests"}) ((Setting.Toggle) setting("ESP", n)).set(true); });
+		now = marked();
+		check("ESP marks items and storage", now.contains("Diamond x5") && now.contains("Ender Chest") && now.stream().filter("Chest"::equals).count() == 1, now);
+		choose("ESP", "Style", "Box");
+		choose("ESP", "Health", "Bar");
+		photo("e2-box");
+		choose("ESP", "Style", "Corners");
+		choose("ESP", "Colour by", "Distance");
+		photo("e3-corners");
+		choose("ESP", "Style", "Flat");
+		choose("ESP", "Colour by", "Health");
+		choose("ESP", "Health", "Number");
+		photo("e4-flat");
+		choose("ESP", "Show", "Only in view");
+		now = marked();
+		check("ESP only in view", now.contains("Zombie") && now.contains("Ender Chest") && !now.contains("Cow"), now);
+		choose("ESP", "Show", "Only hidden");
+		now = marked();
+		check("ESP only hidden", !now.contains("Zombie") && now.contains("Cow"), now);
+		choose("ESP", "Show", "Through walls");
+		choose("ESP", "Filter", "Only listed");
+		Setting.Names mobs = setting("ESP", "Mobs");
+		ctx.runOnClient(mc -> mobs.set("zombie, Iron Golem, banana"));
+		now = marked();
+		check("ESP filter", now.contains("Zombie") && !now.contains("Cow") && !now.contains("Wolf") && mobs.unknown().equals(List.of("banana")) && mobs.ids().size() == 2, now + ", not known " + mobs.unknown());
+		choose("ESP", "Filter", "Not listed");
+		ctx.runOnClient(mc -> ((NumberSetting) setting("ESP", "Range")).set(8));
+		now = marked();
+		check("ESP range", !now.contains("Zombie") && !now.contains("Cow") && now.contains("Wolf") && now.contains("Diamond x5"), now);
+		ctx.runOnClient(mc -> module("ESP").settings().forEach(Setting::reset));
+		set(false, "ESP", "Fullbright");
+		server.runCommand("kill @e[type=!player]");
+		server.runCommand("difficulty peaceful");
+		tp("0.5 -60 0.5 0 0");
+		ctx.waitTicks(20);
 	}
 
 	private int shots() {
@@ -455,6 +568,17 @@ public final class RiftTest implements FabricClientGameTest {
 			&& full.containsAll(List.of("dirt 64", "dirt 6", "diamond 64", "diamond 3", "apple 6", "bread 2", "iron_sword 1")), full);
 		ctx.takeScreenshot("10-sorted");
 		ctx.setScreen(() -> null);
+		server.runCommand("setblock 0 -60 2 minecraft:air");
+		server.runCommand("setblock 0 -60 2 minecraft:chest{CustomName:\"Shop\",Items:[{Slot:5b,id:\"minecraft:dirt\",count:1}]}");
+		ctx.waitTicks(3);
+		ctx.getInput().holdKeyFor(o -> o.keyUse, 2);
+		ctx.waitForScreen(ContainerScreen.class);
+		ctx.getInput().setCursorPos(960, 440);
+		ctx.waitTicks(3);
+		ctx.getInput().pressKey(InputConstants.KEY_R);
+		ctx.waitTicks(10);
+		check("InventorySort leaves server menus alone", ctx.computeOnClient(mc -> mc.player.containerMenu.getSlot(5).hasItem()) && chat().getFirst().contains("Not sorted"), chat().getFirst());
+		ctx.setScreen(() -> null);
 		set(false, "AutoTool", "InventorySort");
 	}
 
@@ -492,12 +616,25 @@ public final class RiftTest implements FabricClientGameTest {
 			module("Zoom").favorite = module("Zoom").enabled = false;
 			Modules.INTERFACE.theme.reset();
 		});
+		// ESP is fourth: open it, its filter group, then type into the list.
+		click(0, 3, 1);
+		click(0, 6, 0);
+		click(0, 8, 0);
+		ctx.getInput().typeChars("zombie, bat");
+		ctx.waitTicks(2);
+		check("GUI typed list", ((Setting.Names) setting("ESP", "Mobs")).ids().size() == 2, ((Setting.Names) setting("ESP", "Mobs")).text());
+		ctx.takeScreenshot("12b-gui-esp");
+		ctx.getInput().pressKey(InputConstants.KEY_RETURN);
+		click(0, 6, 0);
+		click(0, 3, 1);
+		ctx.runOnClient(mc -> setting("ESP", "Mobs").reset());
 		ctx.getInput().typeChars("spawn");
 		ctx.waitTicks(2);
 		ctx.takeScreenshot("13-gui-search");
 		ctx.setScreen(HudEditor::new);
 		ctx.waitTicks(2);
-		ctx.getInput().setCursorPos(40, 32);
+		// The text starts beside the minimap if there is one.
+		ctx.getInput().setCursorPos(FabricLoader.getInstance().isModLoaded("xaerominimap") ? 347 : 40, 32);
 		ctx.waitTick();
 		ctx.getInput().holdMouse(0);
 		ctx.waitTick();

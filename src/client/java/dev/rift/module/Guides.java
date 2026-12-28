@@ -73,11 +73,13 @@ public final class Guides {
 		private final Setting.Place centre = add(new Setting.Place("Centre", "Click to use the block you stand in"));
 		private List<BlockPos> blocks = List.of();
 		private boolean stale = true;
-		private int drawn;
+		private List<BlockPos> near = List.of();
+		private int drawn, wait;
 		BuildGuide() { super("BuildGuide", Category.RENDER, "Shows where blocks go for circles, spheres and more"); }
 
-		@Override protected void onStart() { if (!centre.here()) centre.setHere(); }
-		@Override protected void onSettingChanged() { stale = true; }
+		@Override protected void onStart() { wait = 0; if (!centre.here()) centre.setHere(); }
+		@Override protected void onWorldChange() { wait = 0; near = List.of(); }
+		@Override protected void onSettingChanged() { stale = true; wait = 0; }
 
 		public int size() { return blocks.size(); }
 		public int drawn() { return drawn; }
@@ -105,14 +107,29 @@ public final class Guides {
 			drawn = 0;
 			if (!centre.here()) return;
 			if (stale) rebuild();
-			GizmoStyle style = GizmoStyle.strokeAndFill(color.argb(0.9), 1.5f, color.argb(0.15));
-			int feet = MC.player.blockPosition().getY();
-			for (BlockPos b : blocks) {
-				if (layer.on() && !shape.is("Circle") && b.getY() != feet || b.distToCenterSqr(MC.player.position()) > FAR * FAR) continue;
-				if (hideDone.on() && !MC.level.getBlockState(b).canBeReplaced()) continue;
-				Gizmos.cuboid(b, style);
-				if (++drawn >= MAX) return;
+			if (wait-- <= 0) {
+				wait = 3;
+				choose();
 			}
+			GizmoStyle style = GizmoStyle.strokeAndFill(color.argb(0.9), 1.5f, color.argb(0.15));
+			for (BlockPos b : near) Gizmos.cuboid(b, style);
+			drawn = near.size();
+		}
+
+		/** The blocks still to place, nearest first if there are too many to draw. */
+		private void choose() {
+			Vec3 me = MC.player.position();
+			int feet = MC.player.blockPosition().getY();
+			List<BlockPos> out = new ArrayList<>();
+			for (BlockPos b : blocks) {
+				if (layer.on() && !shape.is("Circle") && b.getY() != feet || b.distToCenterSqr(me) > FAR * FAR) continue;
+				if (!hideDone.on() || MC.level.getBlockState(b).canBeReplaced()) out.add(b);
+			}
+			if (out.size() > MAX) {
+				out.sort(java.util.Comparator.comparingDouble(b -> b.distToCenterSqr(me)));
+				out = out.subList(0, MAX);
+			}
+			near = out;
 		}
 	}
 }

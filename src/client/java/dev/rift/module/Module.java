@@ -20,8 +20,6 @@ public abstract class Module {
 	private final List<Setting> settings = new ArrayList<>();
 	/** What the user asked for. */
 	public boolean enabled;
-	/** Many servers ban it, or it acts for you: runs only where ServerGuard allows it. */
-	public boolean restricted;
 	/** Holds settings only, so there is nothing to switch. */
 	public boolean alwaysOn;
 	/** Shown first in its window. */
@@ -34,7 +32,7 @@ public abstract class Module {
 	private boolean held;
 	/** An always-on module that failed. Others are simply switched off. */
 	private boolean broken;
-	/** What is really running: enabled, in a world, and permitted by ServerGuard. Read from render threads. */
+	/** What is really running: enabled, and in a world. Read from render threads. */
 	private volatile boolean active;
 
 	protected Module(String name, Category category, String description) {
@@ -62,6 +60,8 @@ public abstract class Module {
 	protected final Setting.Toggle toggle(String name, String description, boolean on) { return add(new Setting.Toggle(name, description, on)); }
 	protected final Setting.Choice choice(String name, String description, String... options) { return add(new Setting.Choice(name, description, options)); }
 	protected final Setting.Color color(String name, String description, int rgb) { return add(new Setting.Color(name, description, rgb)); }
+	protected final Setting.Names names(String name, String description, net.minecraft.core.Registry<?> known) { return add(new Setting.Names(name, description, known)); }
+	protected final void group(String name, String description) { add(new Setting.Group(name, description)); }
 	protected final Setting.Button button(String name, String description, Runnable action) { return add(new Setting.Button(name, description, action)); }
 
 	public final boolean isActive() { return active; }
@@ -86,8 +86,8 @@ public abstract class Module {
 
 	final boolean isHeld() { return held; }
 
-	final void update(boolean allowed) {
-		boolean want = (enabled || alwaysOn && !broken) && MC.player != null && MC.level != null && (allowed || !restricted);
+	final void update() {
+		boolean want = (enabled || alwaysOn && !broken) && MC.player != null && MC.level != null;
 		guarded(() -> {
 			if (want != active) {
 				active = want;
@@ -100,7 +100,7 @@ public abstract class Module {
 
 	final void worldChanged() { if (active) guarded(this::onWorldChange); }
 
-	final void renderFrame(Vec3 camera) { if (active) guarded(() -> frame(camera)); }
+	final void renderFrame(Vec3 camera, float partial) { if (active) guarded(() -> frame(camera, partial)); }
 
 	/** One faulty module is switched off, rather than taking the game down with it. */
 	public final void guarded(Runnable work) {
@@ -133,5 +133,5 @@ public abstract class Module {
 	protected void tick() {}
 
 	/** Every frame, for shapes in the world that must follow the camera. */
-	protected void frame(Vec3 camera) {}
+	protected void frame(Vec3 camera, float partial) {}
 }

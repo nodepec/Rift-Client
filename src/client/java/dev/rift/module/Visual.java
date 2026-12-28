@@ -1,16 +1,20 @@
 package dev.rift.module;
 
 import java.util.function.Predicate;
+import dev.rift.mixin.LightTextureAccess;
+import java.util.HashSet;
+import java.util.Set;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gizmos.GizmoStyle;
 import net.minecraft.gizmos.Gizmos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.monster.Enemy;
-import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -24,27 +28,20 @@ public final class Visual {
 		Module.MC.smartCull = !(Modules.XRAY.isActive() || Modules.FREECAM.isActive());
 	}
 
+	/** Some mods skip light updates when nothing they know of has changed, so ask for one. */
+	private static void relight() { ((LightTextureAccess) Module.MC.gameRenderer.lightTexture()).rift$update(true); }
+
 	/** On or off only: the work is in a mixin. */
 	public static final class Simple extends Module {
 		Simple(String name, Category category, String description) { super(name, category, description); }
 	}
 
-	public static final class Esp extends Module {
-		private final Setting.Toggle players = toggle("Players", "Outlines players", true), hostile = toggle("Hostile mobs", "Outlines monsters", true),
-			other = toggle("Other mobs", "Outlines animals, villagers and the rest", true);
-		private final Setting.Color playerColor = color("Player colour", "Outline of players", 0xFFFFFF),
-			hostileColor = color("Hostile colour", "Outline of monsters", 0xFF5555), otherColor = color("Other colour", "Outline of other mobs", 0x55FF55);
-		Esp() { super("ESP", Category.RENDER, "Outlines players and mobs through walls"); restricted = true; }
-		public boolean outlines(Entity e) {
-			if (!isActive() || e == MC.player || !(e instanceof Mob || e instanceof Player)) return false;
-			return (e instanceof Player ? players : e instanceof Enemy ? hostile : other).on();
-		}
-		public int color(Entity e) { return (e instanceof Player ? playerColor : e instanceof Enemy ? hostileColor : otherColor).argb() & 0xFFFFFF; }
-	}
-
 	public static final class Fullbright extends Module {
 		private final NumberSetting strength = number("Strength", "How far dark places are brightened, in percent", 100, 10, 100, 5);
 		Fullbright() { super("Fullbright", Category.RENDER, "Lights dark places"); }
+		@Override protected void onStart() { relight(); }
+		@Override protected void onStop() { relight(); }
+		@Override protected void onSettingChanged() { if (isActive()) relight(); }
 		/** 0 to 1. XRay needs it all, as buried ores have no light. */
 		public float amount() { return Modules.XRAY.isActive() ? 1 : isActive() ? (float) strength.get() / 100 : 0; }
 	}
@@ -86,13 +83,15 @@ public final class Visual {
 
 	public static final class BlockOutline extends Module {
 		private final Setting.Color color = color("Colour", "Colour of the outline", 0xDE3565);
-		private final NumberSetting fill = number("Fill", "Tints the block itself, in percent", 0, 0, 80, 5);
+		private final NumberSetting width = number("Width", "How many times the normal thickness", 1, 0.5, 5, 0.5), fill = number("Fill", "Tints the block itself, in percent", 0, 0, 80, 5);
 		BlockOutline() { super("BlockOutline", Category.RENDER, "Colours the outline of the block you look at"); }
 		public int color() { return color.argb(); }
-		@Override protected void frame(Vec3 camera) {
-			if (fill.get() <= 0 || MC.options.hideGui || !(MC.hitResult instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) return;
+		public float width(float vanilla) { return isActive() ? vanilla * (float) width.get() : vanilla; }
+		@Override protected void frame(Vec3 camera, float partial) {
+			if (fill.get() <= 0 || MC.options.hideGui || Modules.FREECAM.blocksClicks() || !(MC.hitResult instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) return;
 			var shape = MC.level.getBlockState(hit.getBlockPos()).getShape(MC.level, hit.getBlockPos());
-			if (!shape.isEmpty()) Gizmos.cuboid(shape.bounds().move(hit.getBlockPos()).inflate(0.003), GizmoStyle.fill(color.argb(fill.get() / 100)));
+			// Part by part, so stairs and fences are not filled out to a whole block.
+			for (var part : shape.toAabbs()) Gizmos.cuboid(part.move(hit.getBlockPos()).inflate(0.003), GizmoStyle.fill(color.argb(fill.get() / 100)));
 		}
 	}
 
@@ -111,7 +110,9 @@ public final class Visual {
 	public static final class NoRender extends Module {
 		public final Setting.Toggle pumpkin = toggle("Pumpkin", "Hides the carved pumpkin overlay", true), totem = toggle("Totem", "Hides the totem animation", false),
 			vignette = toggle("Vignette", "Hides the dark screen edges", true), bossBars = toggle("Boss bars", "Hides boss bars", false),
-			scoreboard = toggle("Scoreboard", "Hides the scoreboard on the right", false), particles = toggle("Particles", "Hides all particles", false);
+			scoreboard = toggle("Scoreboard", "Hides the scoreboard on the right", false), particles = toggle("Particles", "Hides all particles", false),
+			frost = toggle("Frost", "Hides the icy edges in powder snow", false), portal = toggle("Portal", "Hides the purple swirl inside a Nether portal", false),
+			effects = toggle("Effect icons", "Hides potion icons at the top right", false), popups = toggle("Pop-ups", "Hides recipe and advancement pop-ups", false);
 		NoRender() { super("NoRender", Category.RENDER, "Hides overlays and effects you choose"); }
 		public boolean hides(Setting.Toggle what) { return isActive() && what.on(); }
 	}
@@ -123,39 +124,65 @@ public final class Visual {
 			ore("Gold", s -> s.is(BlockTags.GOLD_ORES)), ore("Redstone", s -> s.is(BlockTags.REDSTONE_ORES)), ore("Lapis", s -> s.is(BlockTags.LAPIS_ORES)),
 			ore("Diamond", s -> s.is(BlockTags.DIAMOND_ORES)), ore("Emerald", s -> s.is(BlockTags.EMERALD_ORES)),
 			ore("Quartz", s -> s.is(Blocks.NETHER_QUARTZ_ORE)), ore("Ancient debris", s -> s.is(Blocks.ANCIENT_DEBRIS))};
+		private final Setting.Toggle lava = toggle("Lava", "Shows lava", true), water = toggle("Water", "Shows water", true);
+		private final Setting.Names more = names("Also show", "Names with commas between, such as spawner, obsidian", BuiltInRegistries.BLOCK);
+		private volatile Set<Block> extra = Set.of();
 		/** So a dragged list of changes rebuilds the world once. */
 		private boolean stale;
-		XRay() { super("XRay", Category.RENDER, "Draws only ores"); restricted = true; }
+		/** Whether whatever draws the world has asked us what to hide. */
+		private volatile boolean asked;
+		private int waited;
+		XRay() { super("XRay", Category.RENDER, "Draws only ores"); }
 		private Ore ore(String name, Predicate<BlockState> is) { return new Ore(toggle(name, "Shows " + name.toLowerCase() + (name.equals("Ancient debris") ? "" : " ore"), true), is); }
 		/** Called from chunk building threads. */
 		public boolean shows(BlockState s) {
 			for (Ore o : ores) if (o.on.on() && o.is.test(s)) return true;
-			return false;
+			return extra.contains(s.getBlock());
 		}
+		public boolean hides(BlockState s) {
+			if (!isActive()) return false;
+			if (!asked) asked = true;
+			return !shows(s);
+		}
+		public boolean hides(FluidState f) { return isActive() && !(f.is(FluidTags.LAVA) ? lava : water).on(); }
+		public boolean asked() { return asked; }
 		private void rebuild() {
 			updateCulling();
+			relight();
 			stale = false;
+			Set<Block> chosen = new HashSet<>();
+			for (var id : more.ids()) BuiltInRegistries.BLOCK.getOptional(id).ifPresent(chosen::add);
+			extra = chosen;
 			if (MC.level != null) MC.levelRenderer.allChanged();
 		}
-		@Override protected void onStart() { rebuild(); }
+		@Override protected void onStart() {
+			asked = false;
+			waited = 0;
+			rebuild();
+		}
 		@Override protected void onStop() { rebuild(); }
 		@Override protected void onSettingChanged() { stale = true; }
-		@Override protected void tick() { if (stale) rebuild(); }
+		@Override protected void tick() {
+			if (stale) rebuild();
+			if (!asked && ++waited == 200) Utility.tell("XRay has no effect here. Another mod draws the world in a way Rift does not know");
+		}
 	}
 
 	public static final class Freecam extends Module {
 		private final NumberSetting speed = number("Speed", "Blocks per tick. Sprint doubles it", 0.6, 0.1, 3, 0.1);
 		private final Setting.Toggle stopWhenHurt = toggle("Stop when hurt", "Returns to your body if you lose health", true),
-			blockClicks = toggle("Block clicks", "Stops your body mining or using things meanwhile", true);
-		private Vec3 last = Vec3.ZERO, pos = Vec3.ZERO;
+			blockClicks = toggle("Block clicks", "Stops your body mining or using things meanwhile", true),
+			scroll = toggle("Scroll for speed", "The mouse wheel changes the speed", true);
+		private Vec3 last = Vec3.ZERO, pos = Vec3.ZERO, body = Vec3.ZERO;
 		private float health;
 		public float yaw, pitch;
-		Freecam() { super("Freecam", Category.RENDER, "Moves the camera while your player stands still"); restricted = true; }
+		Freecam() { super("Freecam", Category.RENDER, "Moves the camera while your player stands still"); }
 		@Override protected void onStart() {
 			last = pos = MC.player.getEyePosition();
 			yaw = MC.player.getYRot();
 			pitch = MC.player.getXRot();
 			health = MC.player.getHealth();
+			body = MC.player.position();
 			updateCulling();
 		}
 		@Override protected void onStop() { updateCulling(); }
@@ -163,8 +190,11 @@ public final class Visual {
 		@Override protected void onWorldChange() { enabled = false; }
 		@Override protected void tick() {
 			float now = MC.player.getHealth();
-			if (MC.player.isDeadOrDying() || stopWhenHurt.on() && now < health) enabled = false;
+			// A teleport leaves the camera behind, looking at places that are no longer loaded.
+			boolean moved = MC.player.position().distanceTo(body) > 16;
+			if (MC.player.isDeadOrDying() || moved || stopWhenHurt.on() && now < health) enabled = false;
 			health = now;
+			body = MC.player.position();
 			last = pos;
 			if (MC.screen != null) return;
 			var o = MC.options;
@@ -176,6 +206,13 @@ public final class Visual {
 		private static double axis(boolean plus, boolean minus) { return (plus ? 1 : 0) - (minus ? 1 : 0); }
 		public boolean blocksClicks() { return isActive() && blockClicks.on(); }
 		public Vec3 position(float partial) { return last.lerp(pos, partial); }
+		/** True if the wheel was used up here. */
+		public boolean scroll(double by) {
+			if (!isActive() || !scroll.on() || by == 0) return false;
+			speed.set(speed.get() + Math.signum(by) * speed.step);
+			MC.gui.setOverlayMessage(Component.literal("Freecam speed " + speed.text()), false);
+			return true;
+		}
 		public void turn(double dx, double dy) {
 			yaw += (float) dx * 0.15f;
 			pitch = Mth.clamp(pitch + (float) dy * 0.15f, -90, 90);

@@ -1,8 +1,6 @@
 package dev.rift.mixin;
 
 import dev.rift.module.Modules;
-import java.time.LocalTime;
-import java.time.format.DateTimeFormatter;
 import java.util.List;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.GuiMessage;
@@ -17,7 +15,6 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
 @Mixin(ChatComponent.class)
 abstract class ChatComponentMixin {
-	@Unique private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("'['HH:mm'] '");
 	@Shadow @Final private List<GuiMessage> allMessages;
 	@Shadow private int chatScrollbarPos;
 	@Shadow private void refreshTrimmedMessages() { throw new AssertionError(); }
@@ -42,8 +39,7 @@ abstract class ChatComponentMixin {
 				out = Component.empty().append(message).append(Component.literal(" (x" + rift$repeats + ")").withStyle(ChatFormatting.GRAY));
 			}
 		}
-		if (Modules.CHAT_TIME.isActive())
-			out = Component.empty().append(Component.literal(LocalTime.now().format(TIME)).withStyle(ChatFormatting.GRAY)).append(out);
+		if (Modules.CHAT_TIME.isActive()) out = Modules.CHAT_TIME.stamp(out);
 		return rift$shown = out;
 	}
 }

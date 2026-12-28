@@ -3,8 +3,13 @@ package dev.rift.module;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import net.minecraft.core.Registry;
+import net.minecraft.resources.Identifier;
 
 /** One option of a module. Values read from a file are checked, and bad ones ignored. */
 public abstract class Setting {
@@ -148,6 +153,53 @@ public abstract class Setting {
 			}
 		}
 		@Override public void reset() { world = ""; changed(); }
+	}
+
+	/** Names of blocks or creatures, typed with commas between them. */
+	public static final class Names extends Setting {
+		private static final int MAX = 300;
+		private final Registry<?> known;
+		private volatile String text = "";
+		private volatile Set<Identifier> ids = Set.of();
+		private volatile List<String> unknown = List.of();
+
+		Names(String name, String description, Registry<?> known) {
+			super(name, description);
+			this.known = known;
+		}
+
+		public String text() { return text; }
+		public Set<Identifier> ids() { return ids; }
+		public boolean has(Identifier id) { return ids.contains(id); }
+		/** Parts that name nothing in the game. */
+		public List<String> unknown() { return unknown; }
+		public void set(String typed) {
+			String next = typed.length() > MAX ? typed.substring(0, MAX) : typed;
+			if (next.equals(text)) return;
+			Set<Identifier> good = new HashSet<>();
+			List<String> bad = new ArrayList<>();
+			for (String part : next.split(",")) {
+				if (part.isBlank()) continue;
+				Identifier id = Identifier.tryParse(part.trim().toLowerCase(Locale.ROOT).replace(' ', '_'));
+				if (id != null && known.containsKey(id)) good.add(id);
+				else bad.add(part.trim());
+			}
+			text = next;
+			ids = Set.copyOf(good);
+			unknown = List.copyOf(bad);
+			changed();
+		}
+		@Override public JsonElement toJson() { return new JsonPrimitive(text); }
+		@Override public void fromJson(JsonElement e) { if (e instanceof JsonPrimitive p && p.isString()) set(p.getAsString()); }
+		@Override public void reset() { set(""); }
+	}
+
+	/** A heading the menu can fold. The settings after it, up to the next heading, belong to it. */
+	public static final class Group extends Setting {
+		Group(String name, String description) { super(name, description); }
+		@Override public JsonElement toJson() { return null; }
+		@Override public void fromJson(JsonElement e) {}
+		@Override public void reset() {}
 	}
 
 	public static final class Button extends Setting {

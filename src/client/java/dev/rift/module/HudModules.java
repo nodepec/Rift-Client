@@ -91,7 +91,8 @@ public final class HudModules {
 
 	static void direction(LocalPlayer p, List<String> out) {
 		String d = p.getDirection().getName();
-		out.add("Facing " + Character.toUpperCase(d.charAt(0)) + d.substring(1));
+		String axis = switch (p.getDirection()) { case NORTH -> "-Z"; case SOUTH -> "+Z"; case WEST -> "-X"; default -> "+X"; };
+		out.add("Facing " + Character.toUpperCase(d.charAt(0)) + d.substring(1) + " (" + axis + ")");
 	}
 
 	static void effects(LocalPlayer p, List<String> out) {
@@ -136,7 +137,7 @@ public final class HudModules {
 		private long last;
 		Performance() { super("Performance", "Shows your slowest frames and memory use"); }
 		@Override protected void onStart() { count = ticks = low = 0; last = 0; }
-		@Override protected void frame(net.minecraft.world.phys.Vec3 camera) {
+		@Override protected void frame(net.minecraft.world.phys.Vec3 camera, float partial) {
 			long now = System.nanoTime();
 			if (last != 0) frames[count++ % frames.length] = now - last;
 			last = now;

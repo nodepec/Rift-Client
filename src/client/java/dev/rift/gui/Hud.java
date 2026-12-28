@@ -6,12 +6,15 @@ import dev.rift.module.Module;
 import dev.rift.module.Modules;
 import java.util.ArrayList;
 import java.util.List;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 
 public final class Hud {
 	private static final int EDGE = 3;
+	/** Xaero's Minimap starts in the top left corner, where our text would lie on top of it. */
+	private static final boolean MINIMAP = FabricLoader.getInstance().isModLoaded("xaerominimap") || FabricLoader.getInstance().isModLoaded("xaerominimapfair");
 
 	record Box(HudModule module, int x, int y, int w, int h, boolean right) {}
 
@@ -50,7 +53,7 @@ public final class Hud {
 				y = right;
 				right += bh;
 			} else {
-				x = EDGE;
+				x = MINIMAP ? wide * 4 / 25 : EDGE;
 				y = left;
 				left += bh;
 			}
@@ -79,9 +82,14 @@ public final class Hud {
 		b.module.guarded(() -> b.module.draw(g, b.x, b.y, b.right));
 	}
 
-	public static void render(GuiGraphics g, DeltaTracker delta) {
+	/** Hidden behind F3 itself, but not by single debug options left on, such as hitboxes, which the game also counts as its debug screen. */
+	public static boolean showing() {
 		Minecraft mc = Minecraft.getInstance();
-		if (mc.player == null || mc.options.hideGui || mc.screen instanceof ClickGui || mc.screen instanceof HudEditor || mc.getDebugOverlay().showDebugScreen()) return;
+		return mc.player != null && !mc.options.hideGui && !(mc.screen instanceof ClickGui) && !(mc.screen instanceof HudEditor) && !mc.debugEntries.isOverlayVisible();
+	}
+
+	public static void render(GuiGraphics g, DeltaTracker delta) {
+		if (!showing()) return;
 		Theme.push(g);
 		for (Box b : layout(false)) draw(g, b);
 		Theme.pop(g);

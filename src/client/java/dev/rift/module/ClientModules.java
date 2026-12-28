@@ -34,7 +34,7 @@ public final class ClientModules {
 		private final Setting.Choice click = new Setting.Choice("On click", "What clicking a profile below does", "Load", "Overwrite", "Delete");
 		private final List<Setting> fixed = List.of(
 			run("Save as new", "Saves all settings as a new profile", Profiles::saveNew),
-			run("Copy settings", "Copies settings as text to share. Leaves out waypoints and your server list", () -> {
+			run("Copy settings", "Copies settings as text to share. Leaves out waypoints", () -> {
 				MC.keyboardHandler.setClipboard(Profiles.export());
 				return "Copied settings to the clipboard";
 			}),

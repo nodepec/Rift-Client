@@ -1,8 +1,6 @@
 package dev.rift.module;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import dev.rift.Config;
-import dev.rift.ServerGuard;
 import dev.rift.module.Module.Category;
 import java.util.List;
 import net.minecraft.client.Minecraft;
@@ -14,7 +12,7 @@ public final class Modules {
 
 	public static final Visual.BlockOutline BLOCK_OUTLINE = new Visual.BlockOutline();
 	public static final Visual.CameraDistance CAMERA_DISTANCE = new Visual.CameraDistance();
-	public static final Visual.Esp ESP = new Visual.Esp();
+	public static final Esp ESP = new Esp();
 	public static final Visual.Freecam FREECAM = new Visual.Freecam();
 	public static final Visual.Fullbright FULLBRIGHT = new Visual.Fullbright();
 	public static final Visual.HandView HAND_VIEW = new Visual.HandView();
@@ -30,7 +28,7 @@ public final class Modules {
 
 	public static final Utility.Tooltips TOOLTIPS = new Utility.Tooltips();
 	public static final Module CHAT_STACK = simple("ChatStacking", Category.UTILITY, "Joins repeated chat messages into one line with a count");
-	public static final Module CHAT_TIME = simple("ChatTimestamps", Category.UTILITY, "Adds the time to chat messages");
+	public static final Utility.ChatTimestamps CHAT_TIME = new Utility.ChatTimestamps();
 	public static final Automation.InventorySort SORT = new Automation.InventorySort();
 	public static final Utility.Waypoints WAYPOINTS = new Utility.Waypoints();
 
@@ -79,16 +77,15 @@ public final class Modules {
 				for (Module m : ALL) m.worldChanged();
 			}
 		}
-		boolean allowed = ServerGuard.allowed();
 		for (Module m : ALL) {
 			// The key was let go where no event reached us, or was changed while down.
 			if (m.isHeld() && (mc.screen != null || m.key < 0 || !InputConstants.isKeyDown(mc.getWindow(), m.key))) m.keyUp();
-			m.update(allowed);
+			m.update();
 		}
 	}
 
-	public static void frame(Vec3 camera) {
-		for (Module m : ALL) m.renderFrame(camera);
+	public static void frame(Vec3 camera, float partial) {
+		for (Module m : ALL) m.renderFrame(camera, partial);
 	}
 
 	/** Which other keys of this mod or the game use a key, for a warning. */

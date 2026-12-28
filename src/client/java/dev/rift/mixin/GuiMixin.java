@@ -14,7 +14,18 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class GuiMixin {
 	@Inject(method = "renderTextureOverlay", at = @At("HEAD"), cancellable = true)
 	private void rift$pumpkin(GuiGraphics g, Identifier texture, float alpha, CallbackInfo ci) {
-		if (texture.getPath().contains("pumpkinblur") && Modules.NO_RENDER.hides(Modules.NO_RENDER.pumpkin)) ci.cancel();
+		String path = texture.getPath();
+		if (path.contains("pumpkinblur") && Modules.NO_RENDER.hides(Modules.NO_RENDER.pumpkin) || path.contains("powder_snow") && Modules.NO_RENDER.hides(Modules.NO_RENDER.frost)) ci.cancel();
+	}
+
+	@Inject(method = "renderPortalOverlay", at = @At("HEAD"), cancellable = true)
+	private void rift$portal(CallbackInfo ci) {
+		if (Modules.NO_RENDER.hides(Modules.NO_RENDER.portal)) ci.cancel();
+	}
+
+	@Inject(method = "renderEffects", at = @At("HEAD"), cancellable = true)
+	private void rift$effects(CallbackInfo ci) {
+		if (Modules.NO_RENDER.hides(Modules.NO_RENDER.effects)) ci.cancel();
 	}
 
 	@Inject(method = "renderVignette", at = @At("HEAD"), cancellable = true)

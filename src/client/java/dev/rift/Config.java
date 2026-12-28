@@ -12,6 +12,7 @@ import dev.rift.module.HudModule;
 import dev.rift.module.Module;
 import dev.rift.module.Modules;
 import dev.rift.module.Setting;
+import dev.rift.module.Worlds;
 import java.io.IOException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
@@ -32,7 +33,6 @@ public final class Config {
 	/** From when Rift was called DetectLab. Read once if there is no rift.json, and never changed. */
 	private static final Path OLD_FILE = FILE.resolveSibling("detectlab.json");
 
-	public static volatile List<String> allowedServers = List.of();
 	/** Category window positions, by title. */
 	public static final Map<String, int[]> windows = new LinkedHashMap<>();
 	/** By world and dimension. */
@@ -88,7 +88,6 @@ public final class Config {
 			return;
 		}
 		if (integer(root, "version", 2) < VERSION) migrate(root);
-		takeServers(root);
 		applySettings(root);
 		waypoints.clear();
 		for (var e : object(root, "waypoints").entrySet()) {
@@ -122,7 +121,7 @@ public final class Config {
 			String key = e.getKey();
 			int bar = key.lastIndexOf('|');
 			if (key.startsWith("world:")) old.add(key);
-			else if (bar > 0) key = ServerGuard.normalise(key.substring(0, bar)) + key.substring(bar);
+			else if (bar > 0) key = Worlds.server(key.substring(0, bar)) + key.substring(bar);
 			if (places.get(key) instanceof JsonArray a && e.getValue() instanceof JsonArray b) a.addAll(b);
 			else places.add(key, e.getValue());
 		}
@@ -183,24 +182,13 @@ public final class Config {
 		return out;
 	}
 
-	/** Picks up edits to the server list without a restart. */
-	public static void reloadServers() {
-		JsonObject root = read(FILE);
-		if (root != null) takeServers(root);
-	}
-
-	private static void takeServers(JsonObject root) {
-		List<String> list = strings(root, "allowedServers").stream().filter(s -> !s.isBlank()).toList();
-		if (!list.equals(allowedServers)) allowedServers = list;
-	}
-
 	public static void save() {
 		saveIn = -1;
-		reloadServers();
+		// Finds out whether a file that could not be used has been put right.
+		read(FILE);
 		if (problem != null) return;
 		JsonObject out = new JsonObject();
 		out.addProperty("version", VERSION);
-		out.add("allowedServers", GSON.toJsonTree(allowedServers));
 		settings().entrySet().forEach(e -> out.add(e.getKey(), e.getValue()));
 		out.add("waypoints", GSON.toJsonTree(waypoints));
 		out.add("oldWaypointKeys", GSON.toJsonTree(oldWaypointKeys));

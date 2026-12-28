@@ -22,6 +22,19 @@ fabricApi {
 	}
 }
 
+// -PwithMods=<folder> adds runModsGameTest: the same in-game test with the mods in that folder, in a run folder of its own.
+// With several folders, separated by commas, it also adds runModsGameTest2 and so on, which can run side by side.
+if (project.hasProperty("withMods")) {
+	project.property("withMods").toString().split(",").eachWithIndex { folder, i ->
+		def run = "modsGameTest" + (i == 0 ? "" : i + 1)
+		loom.runs.create(run) {
+			inherit loom.runs.clientGameTest
+			runDir "build/run/" + run
+			vmArg "-Dfabric.addMods=" + folder
+		}
+	}
+}
+
 dependencies {
 	// To change the versions see the gradle.properties file
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"

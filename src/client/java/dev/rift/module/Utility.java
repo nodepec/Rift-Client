@@ -8,6 +8,8 @@ import dev.rift.Profiles;
 import dev.rift.RiftClient;
 import dev.rift.gui.ContainerPreview;
 import dev.rift.gui.Theme;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -107,7 +109,7 @@ public final class Utility {
 			}
 		}
 
-		@Override protected void frame(Vec3 camera) {
+		@Override protected void frame(Vec3 camera, float partial) {
 			if (MC.options.hideGui) return;
 			for (Marker m : shown) {
 				Vec3 to = m.at.subtract(camera);
@@ -116,6 +118,15 @@ public final class Utility {
 				int color = 0xFF000000 | (m.color == 0 ? Theme.get().hud() : m.color);
 				Gizmos.billboardText(m.label, camera.add(to.scale(near / d)), TextGizmo.Style.forColorAndCentered(color).withScale((float) (near * 0.045))).setAlwaysOnTop();
 			}
+		}
+	}
+
+	public static final class ChatTimestamps extends Module {
+		private final Setting.Choice style = choice("Style", "24-hour or 12-hour time", "24-hour", "12-hour");
+		ChatTimestamps() { super("ChatTimestamps", Category.UTILITY, "Adds the time to chat messages"); }
+		public Component stamp(Component message) {
+			String time = LocalTime.now().format(DateTimeFormatter.ofPattern(style.is("24-hour") ? "HH:mm" : "h:mm a", Locale.ENGLISH));
+			return Component.empty().append(Component.literal("[" + time + "] ").withStyle(ChatFormatting.GRAY)).append(message);
 		}
 	}
 
@@ -222,7 +233,7 @@ public final class Utility {
 			frames = 0;
 		}
 		@Override protected void onStop() { MC.options.hideGui = hidden; }
-		@Override protected void frame(Vec3 camera) { frames++; }
+		@Override protected void frame(Vec3 camera, float partial) { frames++; }
 		@Override protected void tick() {
 			// With a menu open the picture would show the menu, so wait for it to close.
 			if (MC.screen != null) frames = 0;

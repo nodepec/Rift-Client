@@ -26,6 +26,6 @@ abstract class MouseHandlerMixin {
 
 	@Inject(method = "onScroll", at = @At("HEAD"), cancellable = true)
 	private void rift$zoom(long window, double x, double y, CallbackInfo ci) {
-		if (window == minecraft.getWindow().handle() && minecraft.screen == null && Modules.ZOOM.scroll(y)) ci.cancel();
+		if (window == minecraft.getWindow().handle() && minecraft.screen == null && (Modules.ZOOM.scroll(y) || Modules.FREECAM.scroll(y))) ci.cancel();
 	}
 }

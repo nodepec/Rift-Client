@@ -10,8 +10,8 @@ import java.util.List;
 import java.util.stream.Stream;
 
 /**
- * Named sets of module settings and layout. They never hold the server list or waypoints, so a profile
- * from someone else cannot unlock restricted modules, and sharing one does not give away where you live.
+ * Named sets of module settings and layout. They never hold waypoints, so sharing one does not give away
+ * where you live.
  * Most methods return the message to show.
  */
 public final class Profiles {

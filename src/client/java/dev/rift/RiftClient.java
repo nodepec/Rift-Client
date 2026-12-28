@@ -38,7 +38,6 @@ public final class RiftClient implements ClientModInitializer {
 			Modules.tick(mc);
 			Config.tick();
 		});
-		ClientPlayConnectionEvents.JOIN.register((handler, sender, mc) -> Config.reloadServers());
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, mc) -> mc.execute(Config::flush));
 		ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> Config.flush());
 		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath(ID, "modules"), Hud::render);
