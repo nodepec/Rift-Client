@@ -1,0 +1,166 @@
+package dev.rift.module;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
+import java.util.List;
+import java.util.Locale;
+
+/** One option of a module. Values read from a file are checked, and bad ones ignored. */
+public abstract class Setting {
+	public final String name, description;
+	private Runnable listener = () -> {};
+
+	protected Setting(String name, String description) {
+		this.name = name;
+		this.description = description;
+	}
+
+	/** Null for settings with nothing to save. */
+	public abstract JsonElement toJson();
+
+	public abstract void fromJson(JsonElement e);
+
+	public abstract void reset();
+
+	final void listen(Runnable r) { listener = r; }
+
+	protected final void changed() { listener.run(); }
+
+	public static final class Toggle extends Setting {
+		private final boolean initial;
+		private volatile boolean on;
+
+		Toggle(String name, String description, boolean initial) {
+			super(name, description);
+			this.initial = on = initial;
+		}
+
+		public boolean on() { return on; }
+		public void set(boolean v) { if (v != on) { on = v; changed(); } }
+		@Override public JsonElement toJson() { return new JsonPrimitive(on); }
+		@Override public void fromJson(JsonElement e) { if (e instanceof JsonPrimitive p && p.isBoolean()) set(p.getAsBoolean()); }
+		@Override public void reset() { set(initial); }
+	}
+
+	public static final class Choice extends Setting {
+		public final List<String> options;
+		private volatile int index;
+
+		/** The first option is the default. */
+		Choice(String name, String description, String... options) {
+			super(name, description);
+			this.options = List.of(options);
+		}
+
+		public String get() { return options.get(index); }
+		public boolean is(String option) { return get().equals(option); }
+		public void step(int by) { index = Math.floorMod(index + by, options.size()); changed(); }
+		@Override public JsonElement toJson() { return new JsonPrimitive(get()); }
+		@Override public void fromJson(JsonElement e) {
+			if (!(e instanceof JsonPrimitive p) || !p.isString()) return;
+			int i = options.indexOf(p.getAsString());
+			if (i >= 0 && i != index) { index = i; changed(); }
+		}
+		@Override public void reset() { index = 0; changed(); }
+	}
+
+	/** An opaque colour, saved as #RRGGBB. */
+	public static final class Color extends Setting {
+		private final int initial;
+		private volatile int rgb;
+
+		Color(String name, String description, int rgb) {
+			super(name, description);
+			this.initial = this.rgb = rgb & 0xFFFFFF;
+		}
+
+		public int argb() { return 0xFF000000 | rgb; }
+		public int argb(double opacity) { return (int) Math.round(Math.clamp(opacity, 0, 1) * 255) << 24 | rgb; }
+		/** Channel 0 is red, 1 green, 2 blue. */
+		public int channel(int i) { return rgb >> 16 - 8 * i & 255; }
+		public void setChannel(int i, int v) {
+			int shift = 16 - 8 * i;
+			rgb = rgb & ~(255 << shift) | Math.clamp(v, 0, 255) << shift;
+			changed();
+		}
+		@Override public JsonElement toJson() { return new JsonPrimitive(String.format(Locale.ROOT, "#%06X", rgb)); }
+		@Override public void fromJson(JsonElement e) {
+			if (!(e instanceof JsonPrimitive p) || !p.isString() || !p.getAsString().matches("#[0-9a-fA-F]{6}")) return;
+			rgb = Integer.parseInt(p.getAsString().substring(1), 16);
+			changed();
+		}
+		@Override public void reset() { rgb = initial; changed(); }
+	}
+
+	/** A GLFW key code, or -1 for none. */
+	public static final class Key extends Setting {
+		private final int initial;
+		private int key;
+
+		Key(String name, String description, int key) {
+			super(name, description);
+			this.initial = this.key = key;
+		}
+
+		public int get() { return key; }
+		public void set(int k) { key = k; changed(); }
+		@Override public JsonElement toJson() { return new JsonPrimitive(key); }
+		@Override public void fromJson(JsonElement e) { if (e instanceof JsonPrimitive p && p.isNumber()) set(p.getAsInt()); }
+		@Override public void reset() { set(initial); }
+	}
+
+	/** A block position in one world and dimension, taken from where you stand. */
+	public static final class Place extends Setting {
+		private String world = "";
+		private int x, y, z;
+
+		Place(String name, String description) { super(name, description); }
+
+		public boolean here() { return !world.isEmpty() && world.equals(Worlds.key()); }
+		public int x() { return x; }
+		public int y() { return y; }
+		public int z() { return z; }
+		public void setHere() {
+			if (Module.MC.player == null) return;
+			var at = Module.MC.player.blockPosition();
+			world = Worlds.key();
+			x = at.getX(); y = at.getY(); z = at.getZ();
+			changed();
+		}
+		@Override public JsonElement toJson() {
+			JsonObject o = new JsonObject();
+			o.addProperty("world", world);
+			o.addProperty("x", x);
+			o.addProperty("y", y);
+			o.addProperty("z", z);
+			return o;
+		}
+		@Override public void fromJson(JsonElement e) {
+			if (!(e instanceof JsonObject o)) return;
+			try {
+				int nx = o.get("x").getAsInt(), ny = o.get("y").getAsInt(), nz = o.get("z").getAsInt();
+				world = o.get("world").getAsString();
+				x = nx; y = ny; z = nz;
+				changed();
+			} catch (RuntimeException bad) {
+				// Incomplete or the wrong type: keep what we have.
+			}
+		}
+		@Override public void reset() { world = ""; changed(); }
+	}
+
+	public static final class Button extends Setting {
+		private final Runnable action;
+
+		public Button(String name, String description, Runnable action) {
+			super(name, description);
+			this.action = action;
+		}
+
+		public void press() { action.run(); }
+		@Override public JsonElement toJson() { return null; }
+		@Override public void fromJson(JsonElement e) {}
+		@Override public void reset() {}
+	}
+}

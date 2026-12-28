@@ -1,0 +1,30 @@
+{
+	"required": true,
+	"package": "dev.rift.mixin",
+	"compatibilityLevel": "JAVA_21",
+	"client": [
+		"AbstractContainerScreenMixin",
+		"BlockMixin",
+		"BlockStateMixin",
+		"CameraMixin",
+		"ChatComponentMixin",
+		"ClientPacketListenerMixin",
+		"DebugRendererMixin",
+		"EntityMixin",
+		"GameRendererMixin",
+		"GuiMixin",
+		"ItemInHandRendererMixin",
+		"ItemStackMixin",
+		"KeyboardHandlerMixin",
+		"KeyboardInputMixin",
+		"LevelMixin",
+		"LevelRendererMixin",
+		"LightTextureMixin",
+		"MinecraftMixin",
+		"MouseHandlerMixin",
+		"ParticleEngineMixin",
+		"ScreenEffectRendererMixin",
+		"WeatherEffectRendererMixin"
+	],
+	"injectors": { "defaultRequire": 1 }
+}
